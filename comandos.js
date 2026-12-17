@@ -2116,7 +2116,7 @@ case 'divorciar': {
         case 'ranking': {
             const sub = args[0]?.toLowerCase();
 
-            // 🔑 Rank de ativos (top 10 que mais mandam mensagem no grupo)
+                       // 🔑 Rank de ativos (top 10 que mais mandam mensagem no grupo)
             if (sub === 'ativos' || sub === 'mensagens' || sub === 'msg') {
                 if (!isGroup) return responder('❌ Só em grupos.');
 
@@ -2130,8 +2130,9 @@ case 'divorciar': {
 
                 top.forEach((item, i) => {
                     const medalha = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1) + '.';
-                    const nomeExib = item.nome || ('@' + normalizarId(item.jid));
-                    textoA += medalha + ' *' + nomeExib + '* — ' + item.count + ' msgs\n';
+                    const num = normalizarId(item.jid);
+                    const nick = item.nome || num;
+                    textoA += medalha + ' @' + num + ' (*' + nick + '*) — ' + item.count + ' msgs\n';
                     mencoes.push(item.jid);
                 });
 

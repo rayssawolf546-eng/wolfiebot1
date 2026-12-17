@@ -1469,7 +1469,7 @@ if (comando === 'set') {
         case 'sticker':
             await executarSticker(sock, from, msg, args.join(' '), responder);
             break;
-                case 'vid':
+                      case 'vid':
         case 'video': {
             const quoted = msg.message.extendedTextMessage?.contextInfo?.quotedMessage;
             const targetMsg = quoted ? { message: quoted } : msg;
@@ -1486,6 +1486,25 @@ if (comando === 'set') {
                     fs.writeFileSync(inputPath, buffer);
                 } else if (matchLink) {
                     let url = matchLink.shift();
+
+                    // 🔑 Cria arquivos de cookies a partir das variáveis de ambiente
+                    const criarCookie = (envName, fileName) => {
+                        const val = process.env[envName] || '';
+                        if (!val) return '';
+                        const p = path.join(__dirname, fileName);
+                        try {
+                            fs.writeFileSync(p, val);
+                            return `--cookies "${p}"`;
+                        } catch (e) {
+                            console.log('[vid] erro ao criar ' + fileName + ':', e.message);
+                            return '';
+                        }
+                    };
+
+                    const cookieTikTok = criarCookie('TIKTOK_COOKIES', 'cookies_tiktok.txt');
+                    const cookieInsta = criarCookie('INSTAGRAM_COOKIES', 'cookies_instagram.txt');
+                    const cookieX = criarCookie('X_COOKIES', 'cookies_x.txt');
+                    const cookieYT = criarCookie('YT_COOKIES', 'cookies_youtube.txt') || criarCookie('YOUTUBE_COOKIES', 'cookies_youtube.txt');
 
                     // 🔑 Se for TikTok, usa scrapr com fallback
                     if (url.includes('tiktok.com')) {
@@ -1524,12 +1543,30 @@ if (comando === 'set') {
                     // 🔑 Corrige links de foto do TikTok para o extrator reconhecer
                     url = url.replace(/\/photo\//, '/video/');
 
+                    // 🔑 Escolhe o cookie certo baseado no domínio
+                    let cookiesParaUsar = '';
+                    if (url.includes('instagram.com')) {
+                        cookiesParaUsar = cookieInsta;
+                    } else if (url.includes('tiktok.com')) {
+                        cookiesParaUsar = cookieTikTok;
+                    } else if (url.includes('x.com') || url.includes('twitter.com')) {
+                        cookiesParaUsar = cookieX;
+                    } else if (url.includes('youtube.com') || url.includes('youtu.be')) {
+                        cookiesParaUsar = cookieYT;
+                    }
+
+                    // 🔑 Fallback: se não tem cookie específico, usa o cookies.txt do Volume
+                    if (!cookiesParaUsar) {
+                        const cookiesPath = path.join(__dirname, 'cookies', 'cookies.txt');
+                        if (fs.existsSync(cookiesPath)) {
+                            cookiesParaUsar = `--cookies "${cookiesPath}"`;
+                        }
+                    }
+
                     await responder('🎬 Baixando mídia do link...');
                     inputPath = path.join(__dirname, 'vid_in_' + Date.now() + '.mp4');
                     const ytdlpBin = fs.existsSync(path.join(__dirname, 'yt-dlp')) ? `"${path.join(__dirname, 'yt-dlp')}"` : 'yt-dlp';
-                    const cookiesPath = path.join(__dirname, 'cookies', 'cookies.txt');
-                    const cookiesArg = fs.existsSync(cookiesPath) ? `--cookies "${cookiesPath}"` : '';
-                    const cmdDownload = `${ytdlpBin} ${cookiesArg} --ffmpeg-location /usr/bin/ffmpeg --no-playlist --socket-timeout 30 -f "mp4/best" --max-filesize 25M -o "${inputPath}" "${url}"`;
+                    const cmdDownload = `${ytdlpBin} ${cookiesParaUsar} --ffmpeg-location /usr/bin/ffmpeg --no-playlist --socket-timeout 30 -f "mp4/best" --max-filesize 25M -o "${inputPath}" "${url}"`;
                     await new Promise((resolve, reject) => exec(cmdDownload, { timeout: 50000 }, (err) => err ? reject(err) : resolve()));
                 } else {
                     return responder('❌ Responda uma figurinha ou mande */vid [link]* para converter em vídeo!');

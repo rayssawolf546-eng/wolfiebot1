@@ -101,7 +101,7 @@ const COMANDOS_COM_META = new Set([
     'boasvindas', 'saida', 'saída'
 ]);
 
-const COMANDOS_SO_ADMIN = new Set(['18', 'adulto', 'adultos']);
+const COMANDOS_SO_ADMIN = new Set(['18', 'adulto', 'adultos', 'soadm', 'somenteadm']);
 const MSG_SEM_ADMIN = '🛡️ preciso de admin para isso';
 
 function normalizar(str) {
@@ -228,26 +228,93 @@ async function enviarGifUrl(sock, from, msg, gifUrl, legenda, mencoes) {
         });
     } catch { await sock.sendMessage(from, { text: legenda, mentions: mencoes }, { quoted: msg }); }
 }
+async function registrarMapaLid(sock, sender, msg) {
+    try {
+        if (sender && String(sender).endsWith('@lid')) {
+            const pn = await sock.signalRepository?.lidMapping?.getPNForLID?.(sender);
+            if (pn) eco.registrarPar(sender, pn);
+        }
+        const mentioned = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
+        for (const m of mentioned) {
+            if (String(m).endsWith('@lid')) {
+                try {
+                    const pn = await sock.signalRepository?.lidMapping?.getPNForLID?.(m);
+                    if (pn) eco.registrarPar(m, pn);
+                } catch {}
+            }
+        }
+    } catch (e) {
+        console.log('[mapa] erro:', e.message);
+    }
+}
+async function registrarMapaLid(sock, sender, msg) {
+    try {
+        if (sender && String(sender).endsWith('@lid')) {
+            const pn = await sock.signalRepository?.lidMapping?.getPNForLID?.(sender);
+            if (pn) eco.registrarPar(sender, pn);
+        }
+        const mentioned = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
+        for (const m of mentioned) {
+            if (String(m).endsWith('@lid')) {
+                try {
+                    const pn = await sock.signalRepository?.lidMapping?.getPNForLID?.(m);
+                    if (pn) eco.registrarPar(m, pn);
+                } catch {}
+            }
+        }
+    } catch (e) {
+        console.log('[mapa] erro:', e.message);
+    }
+}
 
 async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO, historicoChavesChat) {
     const cfg = getChatConfig(from);
     const responder = (txt, mentions = []) => sock.sendMessage(from, { text: txt, mentions }, { quoted: msg });
-    if (process.env.DEBUG) console.log('[DEBUG] processarMensagem: from=' + from + ' body=' + JSON.stringify(body) + ' bot=' + cfg.bot);
+    await registrarMapaLid(sock, sender, msg);
 
-    // 🔑 Verifica se é resposta do Akinator (sem prefixo)
-    if (!body.startsWith(PREFIXO)) {
-        const respondeuAki = await responderAkinator(from, body.trim(), responder);
-        if (respondeuAki) return;
-    }
-
-    if (isGroup && cfg.bot && cfg.mutados.length > 0 && !msg.key.fromMe) {
-        const senderNum = sender.split('@')[0].split(':')[0];
-        if (cfg.mutados.includes(senderNum) || cfg.mutados.includes(sender)) {
-            try { await sock.sendMessage(from, { delete: msg.key }); } catch {}
-            return;
+    // 🔑 Conta mensagem do usuário no grupo (para o /rank ativos)
+    if (isGroup && sender) {
+        try {
+            extras.contarMensagem(from, sender, msg.pushName || '');
+        } catch (e) {
+            console.log('[contagem] erro:', e.message);
         }
     }
 
+    if (process.env.DEBUG) console.log('[DEBUG] processarMensagem: from=' + from + ' body=' + JSON.stringify(body) + ' bot=' + cfg.bot);
+    if (process.env.DEBUG) console.log('[DEBUG] processarMensagem: from=' + from + ' body=' + JSON.stringify(body) + ' bot=' + cfg.bot);
+
+    // 🔑 Verifica se é resposta do Akinator (sem prefixo)
+    if (!body.startsWith(PREFIXO) && !msg.key.fromMe) {
+        const respondeuAki = await responderAkinator(from, body.trim(), responder, sock, from, msg);
+        if (respondeuAki) return;
+    }
+    if (cfg.bot && cfg.jogos) {
+        const jogou = await verificarJogosChat(sock, msg, body, from, sender, PREFIXO);
+
+    // 🔑 Registra mapeamento LID ↔ PN sempre que possível
+    try {
+        if (sender && String(sender).endsWith('@lid')) {
+            const pn = await sock.signalRepository?.lidMapping?.getPNForLID?.(sender);
+            if (pn) eco.registrarPar(sender, pn);
+        }
+        const mentioned = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
+        for (const m of mentioned) {
+            if (String(m).endsWith('@lid')) {
+                try {
+                    const pn = await sock.signalRepository?.lidMapping?.getPNForLID?.(m);
+                    if (pn) eco.registrarPar(m, pn);
+                } catch {}
+            }
+        }
+    } catch (e) {
+        console.log('[mapa] erro:', e.message);
+    }
+
+    if (process.env.DEBUG) console.log('[DEBUG] processarMensagem: from=' + from + ' body=' + JSON.stringify(body) + ' bot=' + cfg.bot);
+        const respondeuAki = await responderAkinator(from, body.trim(), responder, sock, from, msg);
+        if (respondeuAki) return;
+    }
     if (cfg.bot && cfg.jogos) {
         const jogou = await verificarJogosChat(sock, msg, body, from, sender, PREFIXO);
         if (jogou) return;
@@ -300,7 +367,8 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             const falouComigo = foiMencionadoOuCitado(msg, sock);
             if (!isGroup || falouComigo) {
                 const nomeUser = msg.pushName || sender.split('@')[0];
-                const falaWolfie = await responderComoWolfie(from, nomeUser, body.trim(), cfg.perso || '', !!cfg.poly);
+                const perfilUser = extras.getPerfil(sender);
+const falaWolfie = await responderComoWolfie(from, nomeUser, body.trim(), cfg.perso || '', !!cfg.poly, !!cfg.filtro, perfilUser.genero);
                 if (falaWolfie) await responder(falaWolfie);
             }
         }
@@ -320,7 +388,37 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
     }
 
     if (!cfg.bot && comando !== 'menu') return;
+          // 🔒 Prisão: bloqueia só comandos de economia (por grupo)
+    const COMANDOS_ECONOMIA = new Set([
+        'work', 'trabalhar', 'crime', 'slut', 'rob', 'cockfight', 'cf', 'hr',
+        'horse', 'corrida', 'cavalo', 'buy', 'comprar', 'give', 'dar', 'ga', 'ba',
+        'bad', 'badaction', 'deposit', 'depositar', 'withdraw', 'sacar',
+        'leaderboard', 'rankeco'
+    ]);
 
+    if (COMANDOS_ECONOMIA.has(comando)) {
+        const prisao = eco.tempoRestantePreso(sender, from);
+        if (prisao) {
+            const tempoTexto = (prisao.horas > 0 ? prisao.horas + 'h ' : '') + prisao.minutos + 'm ' + prisao.segundos + 's';
+            return responder(
+                '🚔 *VOCÊ ESTÁ PRESO NESTE GRUPO!*\n\n⏳ Tempo restante: *' + tempoTexto + '*\n📋 Motivo: ' + prisao.motivo +
+                '\n\n💡 Use */pagar @pessoa* (ou responda a mensagem dela) para pagar sua fiança.\n\nOu espere a sentença acabar.',
+                [sender]
+            );
+        }
+    }
+
+    if (COMANDOS_ECONOMIA.has(comando) && comando !== 'pagar' && comando !== 'fianca') {
+        const prisao = eco.tempoRestantePreso(sender, from);
+        if (prisao) {
+            const tempoTexto = (prisao.horas > 0 ? prisao.horas + 'h ' : '') + prisao.minutos + 'm ' + prisao.segundos + 's';
+            return responder(
+                '🚔 *VOCÊ ESTÁ PRESO NESTE GRUPO!*\n\n⏳ Tempo restante: *' + tempoTexto + '*\n📋 Motivo: ' + prisao.motivo +
+                '\n\n💡 Use */pagar @pessoa* (ou responda a mensagem dela) para pagar sua fiança.\n\nOu espere a sentença acabar.',
+                [sender]
+            );
+        }
+    }
     let isAdmin = false;
     let isBotAdmin = false;
     let groupMeta = null;
@@ -340,36 +438,38 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
 
     if (await tratarAdulto(sock, msg, body, from, isGroup, sender, isAdmin)) return;
 
-    if (comando === 'wolfieon' || (comando === 'wolfie' && texto === 'on')) {
-        cfg.wolfieIA = true; salvarBanco();
-        return responder('🐺💬 *Modo Wolfie IA ATIVADO neste chat!*');
+if (comando === 'wolfieon' || (comando === 'wolfie' && texto === 'on')) {
+    cfg.wolfieIA = true;
+    salvarBanco();
+    return responder('🐺💬 *Modo Wolfie IA ATIVADO neste chat!*');
+}
+if (comando === 'wolfieoff' || (comando === 'wolfie' && texto === 'off')) {
+    cfg.wolfieIA = false;
+    if (estaAtivo(from)) {
+        await processarAdulto({ texto: '/18 off', grupoId: from, autorId: sender, autorNome: '', alvoId: null, alvoNome: null, participantes: [], ehAdmin: true });
     }
-    if (comando === 'wolfieoff' || (comando === 'wolfie' && texto === 'off')) {
-        cfg.wolfieIA = false;
-        cfg.bot = false;
-        if (estaAtivo(from)) {
-            await processarAdulto({ texto: '/18 off', grupoId: from, autorId: sender, autorNome: '', alvoId: null, alvoNome: null, participantes: [], ehAdmin: true });
-        }
-        salvarBanco();
-        return responder('🐺💤 *Bot DESLIGADO neste chat!* (Wolfie IA + modo +18 + comandos)');
-    }
+    salvarBanco();
+    return responder('🐺💤 *Wolfie IA DESATIVADO neste chat!* (o bot continua funcionando)');
+}
 
-    if (comando === 'set') {
-        const sub = args[0]?.toLowerCase();
-        if (sub === 'perso') {
-            const novaPerso = args.slice(1).join(' ');
-            if (!novaPerso) {
-                cfg.perso = '';
-                salvarBanco();
-                return responder('✅ Personalidade do Wolfie *limpa* (volta ao padrão).');
-            }
-            cfg.perso = novaPerso;
+if (comando === 'set') {
+    const sub = args[0]?.toLowerCase();
+    if (sub === 'perso') {
+        const novaPerso = args.slice(1).join(' ');
+        const { limparHistoricoChat } = require('./memoria');
+        if (!novaPerso) {
+            cfg.perso = '';
             salvarBanco();
-            return responder('✅ Personalidade do Wolfie definida para este chat!\n\n' + novaPerso);
+            limparHistoricoChat(from);
+            return responder('✅ Personalidade do Wolfie *limpa* (volta ao padrão).');
         }
-        return responder('❌ Use: */set perso <texto>*');
+        cfg.perso = novaPerso;
+        salvarBanco();
+        limparHistoricoChat(from);
+        return responder('✅ Personalidade do Wolfie definida para este chat!\n\n' + novaPerso);
     }
-
+    return responder('❌ Use: */set perso <texto>*');
+}
     if (comando === 'clean') {
         const sub = args[0]?.toLowerCase();
         if (sub === 'perso') {
@@ -447,6 +547,7 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             '⚙️ CONFIGURAÇÕES DESTE CHAT\n\n' +
             '• Bot Geral: ' + st(cfg.bot) + '\n' +
             '• Wolfie IA: ' + st(cfg.wolfieIA) + '\n' +
+            '• Filtro de Palavrões: ' + st(cfg.filtro) + '\n' +
             '• Anti-Apagar: ' + st(cfg.antiapagar) + '\n' +
             '• Anti-Editar: ' + st(cfg.antieditar) + '\n' +
             '• Boas-Vindas: ' + st(cfg.boasvindas) + '\n' +
@@ -460,7 +561,8 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
     }
 
     switch (comando) {
-        case 'menu': {
+    
+                   case 'menu': {
             const agora = new Date();
             const data = agora.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
             const hora = agora.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
@@ -468,15 +570,18 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
 
             const secoes = {
                 info: { titulo: '📋 𝐈𝐍𝐅𝐎𝐑𝐌𝐀ÇÕ𝐄𝐒', texto: '📅 Data: ' + data + ' (' + dia + ')\n⏰ Hora: ' + hora + '\n⚡ Prefixo: [ ' + PREFIXO + ' ]' },
-                ia: { titulo: '🐺 𝐈𝐍𝐓𝐄𝐋𝐈𝐆Ê𝐍𝐂𝐈𝐀 𝐀𝐑𝐓𝐈𝐅𝐈𝐂𝐈𝐀𝐋', texto: '/wolfieon ➔ Liga o Wolfie IA\n/wolfieoff ➔ Desliga o Bot inteiro\n/set perso [texto] ➔ Define personalidade\n/clean perso ➔ Reseta personalidade\n/poly on|off ➔ Modo PolyBuzz (roleplay)' },
+                ia: { titulo: '🐺 𝐈𝐍𝐓𝐄𝐋𝐈𝐆Ê𝐍𝐂𝐈𝐀 𝐀𝐑𝐓𝐈𝐅𝐈𝐂𝐈𝐀𝐋', texto: '/wolfieon ➔ Liga o Wolfie IA\n/wolfieoff ➔ Desliga SÓ a IA (bot continua)\n/set perso [texto] ➔ Define personalidade\n/clean perso ➔ Reseta personalidade\n/poly on|off ➔ Modo PolyBuzz (roleplay)\n/filtro on|off ➔ Filtro de palavrões' },
                 adulto: { titulo: '🔥 𝐌𝐎𝐃𝐎 +𝟏𝟖 (🔒 só ADM)', texto: '/18 ➔ Liga/desliga o modo adulto\n/help18 ➔ Lista os comandos adultos' },
                 config: { titulo: '⚙️ 𝐂𝐎𝐍𝐓𝐑𝐎𝐋𝐄 𝐏𝐎𝐑 𝐂𝐇𝐀𝐓', texto: '/status ➔ Ver status deste chat\n/boton | /botoff\n/jogoson | /jogosoff\n/brincadeirason | /brincadeirasoff\n/boasvindas on [msg] | off\n/saida on [msg] | off\n/antiapagaron | off\n/antieditaron | off\n/soadm [comando] ➔ Só ADM pode mexer' },
-                midia: { titulo: '🎵 𝐌Ú𝐒𝐈𝐂𝐀 & 𝐌Í𝐃𝐈𝐀', texto: '/play [nome] ➔ Baixa música em MP3\n/s [foto/vídeo/link] ➔ Figurinha c/ som\n/vid [figurinha/link] ➔ Transforma em vídeo\n/pinterest [tema] ➔ Busca imagens\n/audio [nome] | /audios' },
+                midia: { titulo: '🎵 𝐌Ú𝐒𝐈𝐂𝐀 & 𝐌Í𝐃𝐈𝐀', texto: '/play [nome] ➔ Baixa música em MP3\n/s [foto/vídeo/link] ➔ Figurinha (foto/vídeo/GIF)\n/vid [figurinha/link] ➔ Transforma em vídeo\n/pinterest [tema] ➔ Busca imagens\n/audio [nome] | /audios' },
                 jogos: { titulo: '🎮 𝐉𝐎𝐆𝐎𝐒 & 𝐌𝐀𝐓É𝐑𝐈𝐀𝐒', texto: '/parar ➔ Encerra o jogo atual\n/quiz [facil|medio|dificil]\n/matematica | /artes | /quimica\n/historia | /geografia | /biologia\n/forca ➔ Jogo da forca\n/stop ➔ Adedonha\n/velha @pessoa | /bandeira\n/dado | /moeda | /chance | /ship\n/akinator ➔ Jogo de adivinhação\n/rank jogos ➔ Top 10 jogos' },
-                interacoes: { titulo: '🤝 𝐈𝐍𝐓𝐄𝐑𝐀ÇÕ𝐄𝐒 & 𝐖𝐈𝐊𝐈', texto: '/tapa | /abraco | /beijo\n/chutar | /cafune | /morder\n/chorar | /dancar | /sambar\n/wiki [assunto]\n/frase ➔ Frase inspiradora do dia' },
-                ranks: { titulo: '🏆 𝐑𝐀𝐍𝐊𝐒 𝐍𝐎𝐑𝐌𝐀𝐈𝐒', texto: '/lindo | /gostoso | /gado\n/corno | /depressivo | /fiel | /traidor\n/broxa\n/rank jogos | /rank lindo\n/rank <tipo> ➔ Ranking daquele tipo' },
-                perfil: { titulo: '👤 𝐏𝐄𝐑𝐅𝐈𝐋 & 𝐂𝐀𝐒𝐀𝐌𝐄𝐍𝐓𝐎', texto: '/perfil ➔ Ver seu perfil\n/niver DD/MM ➔ Registrar aniversário\n/casar @pessoa | /acc | /rec\n/casais ➔ Casais do grupo' },
-                economia: { titulo: '💰 𝐄𝐂𝐎𝐍𝐎𝐌𝐈𝐀', texto: '/buy [item] ➔ Comprar item\n/work ➔ Trabalhar (10m cooldown)\n/slut ➔ Ganhar dinheiro fácil (8m cooldown)\n/crime ➔ Cometer crime (15m cooldown)\n/rob @pessoa ➔ Roubar alguém (20m cooldown)\n/cockfight [aposta] ➔ Briga de galo (5m cooldown)\n/hr [aposta] ➔ Corrida de cavalo (5m cooldown)\n/balance | /deposit | /withdraw\n/leaderboard ➔ Top 10 mais ricos\n/sp <item> <preço> ➔ Mudar preço (ADM)' },
+                interacoes: { titulo: '🤝 𝐈𝐍𝐓𝐄𝐑𝐀𝐂̧Õ𝐄𝐒 & 𝐖𝐈𝐊𝐈', texto: '/tapa | /abraco | /beijo\n/chutar | /cafune | /morder\n/chorar | /dancar | /sambar\n/rir [@pessoa] ➔ Risada com GIF\n/sofrer [@pessoa] ➔ Sofrência com GIF\n/sad [frase|texto] [tirar|por] ➔ Frase/texto emocional\n/frase [frase|texto] [motivacional|reflexivo] ➔ Frase inspiradora\n/po [rima] [g] [estilo] [N linhas] ➔ Poema\n/hist <tema> [infantil|dark|terror|...] ➔ História\n/pergunta [dúvida] ➔ Pergunta pra IA (com fontes)\n/wiki [assunto]\n/pinterest [tema]' },
+               ranks: { titulo: '🏆 𝐑𝐀𝐍𝐊𝐒 𝐍𝐎𝐑𝐌𝐀𝐈𝐒', texto: '/lindo | /gostoso | /gado\n/corno | /depressivo | /fiel | /traidor\n/broxa\n/rank jogos | /rank lindo\n/rank ativos ➔ Top 10 mais ativos do grupo\n/rank <tipo> ➔ Ranking daquele tipo' },
+                perfil: {
+    titulo: '👤 𝐏𝐄𝐑𝐅𝐈𝐋 & 𝐂𝐀𝐒𝐀𝐌𝐄𝐍𝐓𝐎',
+    texto: '/perfil ➔ Ver seu perfil\n/niver DD/MM ➔ Registrar aniversário\n/genero masculino|feminino ➔ Definir gênero\n/casar @pessoa | /acc | /rec\n/trair @pessoa ➔ Trai e divorcia na hora\n/divorcio ➔ Divorciar\n/casais ➔ Casais do grupo'
+},
+                economia: { titulo: '💰 𝐄𝐂𝐎𝐍𝐎𝐌𝐈𝐀', texto: '/buy [item] ➔ Comprar item\n/work ➔ Trabalhar (10m cooldown)\n/slut ➔ Ganhar dinheiro fácil (8m cooldown)\n/crime ➔ Cometer crime (15m cooldown)\n/rob @pessoa ➔ Roubar alguém (20m cooldown)\n/cockfight [aposta] ➔ Briga de galo (5m cooldown)\n/hr [aposta] ➔ Corrida de cavalo (5m cooldown)\n/balance | /deposit | /withdraw\n/give @pessoa <valor> ➔ Dar dinheiro\n/ga [valor] ➔ Boa ação (com consequências)\n/ba ➔ Bad action (chance de ser preso)\n/pagar @pessoa ➔ Paga a fiança de alguém preso\n/leaderboard ➔ Top 10 mais ricos\n/sp <item> <preço> ➔ Mudar preço (ADM)' },
                 admin: { titulo: '🛡️ 𝐀𝐃𝐌𝐈𝐍𝐈𝐒𝐓𝐑𝐀ÇÃ𝐎', texto: '/add [número]\n/ban @pessoa | /bl @pessoa | /unbl [num]\n/mute @pessoa | /desmutar @pessoa\n/apagar [qtd] (responda alguém)\n/clean ➔ Limpa o chat (só pra você)\n/admins | /adm | /promover | /rebaixar\n/abrir | /fechar\n/autofechar HH:MM | /autoabrir HH:MM\n/agendar HH:MM [mensagem]' }
             };
 
@@ -515,34 +620,550 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             }
             break;
         }
-        case 'frase': {
+               case 'frase': {
             const GROQ_KEY = process.env.GROQ_API_KEY || '';
-            if (!GROQ_KEY) return responder('❌ GROQ_API_KEY não configurada no ambiente.');
+            const OPENROUTER_KEY = process.env.OPENROUTER_API_KEY || '';
+
+            if (!GROQ_KEY && !OPENROUTER_KEY) {
+                return responder('❌ Nem GROQ_API_KEY nem OPENROUTER_API_KEY configuradas no ambiente.');
+            }
+
+            // Parse dos argumentos: /frase [formato] [estilo]
+            let formato = 'aleatorio'; // frase | texto | aleatorio
+            let estilo = 'aleatorio';  // motivacional | reflexivo | aleatorio
+
+            for (const a of args) {
+                const low = a.toLowerCase();
+                if (['frase', 'texto'].includes(low)) formato = low;
+                if (['motivacional', 'reflexivo', 'inspiradora', 'inspirador'].includes(low)) {
+                    estilo = (low === 'reflexivo') ? 'reflexivo' : 'motivacional';
+                }
+            }
+
+            const temas = {
+                motivacional: 'inspiradora, motivacional, positiva, para dar ânimo e energia pro dia, sobre foco, disciplina, superação, fé, conquistas',
+                reflexivo: 'reflexiva, filosófica, sobre a vida, escolhas, tempo, relações, autoconhecimento, com toque poético',
+                aleatorio: 'inspiradora/motivacional ou reflexiva/filosófica, no estilo de frases de status do WhatsApp'
+            };
+
+            const tema = temas[estilo] || temas.aleatorio;
+
+            // Escolhe o formato se for aleatório
+            const formatoFinal = formato === 'aleatorio'
+                ? (Math.random() < 0.5 ? 'frase' : 'texto')
+                : formato;
+
+            const promptFrase = 'Gere uma FRASE CURTA (máximo 2 linhas) em português do Brasil, impactante, no estilo de frases de status do WhatsApp. Sem aspas, sem explicação, sem markdown. Apenas a frase. Tema: ' + tema;
+            const promptTexto = 'Gere um TEXTO (5 a 8 linhas, parágrafos curtos) em português do Brasil, no estilo de legenda de Instagram ou status do WhatsApp. Tom poético, reflexivo, inspirador. Pode ter quebras de linha. Sem aspas, sem explicação, sem markdown. Apenas o texto. Tema: ' + tema;
+
+            const prompt = formatoFinal === 'texto' ? promptTexto : promptFrase;
+
+            await responder('✨ Pensando em algo...');
+
             try {
-                await responder('⏳ Pensando em algo inspirador...');
-                const resp = await axios.post('https://api.groq.com/openai/v1/chat/completions', {
-                    model: 'openai/gpt-oss-20b',
-                    messages: [
-                        { role: 'system', content: 'Você é um gerador de frases inspiradoras em português do Brasil. Responda APENAS com a frase, sem aspas, sem explicação, sem markdown. Máximo 2 frases curtas.' },
-                        { role: 'user', content: 'Gere uma frase inspiradora e motivacional para o dia de hoje.' }
-                    ],
-                    temperature: 0.9,
-                    max_tokens: 120
-                }, {
-                    headers: {
-                        'Authorization': 'Bearer ' + GROQ_KEY,
-                        'Content-Type': 'application/json'
-                    },
-                    timeout: 15000
-                });
-                const frase = resp.data?.choices?.[0]?.message?.content?.trim();
-                if (!frase) return responder('❌ Não consegui gerar uma frase agora. Tenta de novo.');
-                await responder('✨ *FRASE DO DIA* ✨\n\n' + frase);
+                let resultado = '';
+
+                // Tenta Groq primeiro
+                if (GROQ_KEY) {
+                    try {
+                        const resp = await axios.post('https://api.groq.com/openai/v1/chat/completions', {
+                            model: 'openai/gpt-oss-20b',
+                            messages: [
+                                {
+                                    role: 'system',
+                                    content: 'Você é um gerador de frases e textos inspiradores em português do Brasil. Responda APENAS com o conteúdo pedido, sem aspas, sem explicação, sem markdown.'
+                                },
+                                {
+                                    role: 'user',
+                                    content: prompt
+                                }
+                            ],
+                            temperature: 0.95,
+                            max_tokens: formatoFinal === 'texto' ? 300 : 100
+                        }, {
+                            headers: {
+                                'Authorization': 'Bearer ' + GROQ_KEY,
+                                'Content-Type': 'application/json'
+                            },
+                            timeout: 20000
+                        });
+
+                        resultado = resp.data?.choices?.[0]?.message?.content?.trim();
+                    } catch (e) {
+                        console.log('[frase] Groq falhou:', e.response?.data?.error?.message || e.message);
+                    }
+                }
+
+                // Se Groq falhou e tem OpenRouter, tenta OpenRouter
+                if (!resultado && OPENROUTER_KEY) {
+                    try {
+                        const resp = await axios.post('https://openrouter.ai/api/v1/chat/completions', {
+                            model: 'openrouter/free',
+                            messages: [
+                                {
+                                    role: 'system',
+                                    content: 'Você é um gerador de frases e textos inspiradores em português do Brasil. Responda APENAS com o conteúdo pedido, sem aspas, sem explicação, sem markdown.'
+                                },
+                                {
+                                    role: 'user',
+                                    content: prompt
+                                }
+                            ],
+                            temperature: 0.95,
+                            max_tokens: formatoFinal === 'texto' ? 300 : 100
+                        }, {
+                            headers: {
+                                'Authorization': 'Bearer ' + OPENROUTER_KEY,
+                                'Content-Type': 'application/json',
+                                'HTTP-Referer': 'https://wolfiebot.local',
+                                'X-Title': 'Wolfie Bot'
+                            },
+                            timeout: 20000
+                        });
+
+                        resultado = resp.data?.choices?.[0]?.message?.content?.trim();
+                    } catch (e) {
+                        console.log('[frase] OpenRouter falhou:', e.response?.data?.error?.message || e.message);
+                    }
+                }
+
+                if (!resultado) {
+                    return responder('❌ Não consegui gerar agora. Tenta de novo em instantes.');
+                }
+
+                // Limpa aspas e markdown
+                resultado = resultado.replace(/^["“”']+|["“”']+$/g, '').replace(/\*\*/g, '').trim();
+
+                if (formatoFinal === 'texto') {
+                    await responder('✨ *TEXTO DO DIA* ✨\n\n' + resultado + '\n\n— Wolfie Bot');
+                } else {
+                    await responder('✨ *FRASE DO DIA* ✨\n\n_' + resultado + '_\n\n— Wolfie Bot');
+                }
             } catch (e) {
-                console.log('[frase] erro:', e.response?.data?.error?.message || e.message);
-                await responder('❌ Erro ao gerar frase. Tenta de novo em instantes.');
+                console.log('[frase] erro geral:', e.message);
+                await responder('❌ Erro ao gerar. Tenta de novo.');
             }
             break;
+        }
+              case 'po':
+        case 'poema': {
+            const GROQ_KEY = process.env.GROQ_API_KEY || '';
+            const HORDE_KEY = process.env.AIHORDE_API_KEY || '0000000000';
+            if (!GROQ_KEY) return responder('❌ GROQ_API_KEY não configurada.');
+
+            const LIMITE_WHATS = 65530;
+
+            let estilo = 'aleatorio';
+            let rima = false;
+            let genero = false;
+            let linhasExatas = null;
+            let temasExtras = [];
+
+            const estilosValidos = ['romance', 'alegre', 'inspirador', 'trevas', 'sad', 'darkromance', 'dark'];
+
+            for (let i = 0; i < args.length; i++) {
+                const low = args[i].toLowerCase();
+
+                if (low === 'rima') { rima = true; continue; }
+                if (low === 'g') { genero = true; continue; }
+
+                if (low === 'linhas' || low === 'linha') {
+                    const anterior = parseInt(args[i - 1]);
+                    if (!isNaN(anterior) && anterior > 0) {
+                        linhasExatas = anterior;
+                        continue;
+                    }
+                }
+                if (/^\d+linhas?$/.test(low)) {
+                    linhasExatas = parseInt(low);
+                    continue;
+                }
+                if (/^\d+$/.test(low) && parseInt(low) > 0 && parseInt(low) <= 200) {
+                    linhasExatas = parseInt(low);
+                    continue;
+                }
+
+                if (estilosValidos.includes(low)) {
+                    estilo = low;
+                    continue;
+                }
+
+                temasExtras.push(low);
+            }
+
+            const temas = {
+                romance: 'um poema romântico, sobre amor, paixão, encontros, olhares, coração acelerado, com toque poético',
+                alegre: 'um poema alegre, leve, feliz, sobre sorrisos, dias bons, amizade, celebração da vida',
+                inspirador: 'um poema inspirador, motivacional, sobre superação, força, fé, continuar mesmo quando tudo parece difícil',
+                trevas: 'um poema sombrio, sobre escuridão, medo, solidão, morte, vazio, com imagens fortes e palavras pesadas',
+                sad: 'um poema triste, melancólico, sobre dor, saudade, lágrimas, perda, solidão, com tom poético e emotivo',
+                darkromance: 'um poema de dark romance, sobre amor obsessivo, perigoso, tóxico, paixão que machuca, posse, desejo proibido, com tons sombrios',
+                dark: 'um poema dark, sombrio, sobre morte, sangue, trevas, medo, com palavras pesadas e imagens macabras',
+                aleatorio: 'um poema com tema livre, podendo ser romance, alegre, inspirador, trevas, sad, darkromance ou dark, variando o tom'
+            };
+
+            let temaBase = temas[estilo] || temas.aleatorio;
+            if (temasExtras.length > 0) {
+                temaBase += ' Inclua também os temas: ' + temasExtras.join(', ') + '.';
+            }
+
+            const instrucaoRima = rima
+                ? 'O poema DEVE ter rimas (esquema AABB ou ABAB), com versos rimando entre si. '
+                : 'O poema NÃO precisa ter rimas, pode ser verso livre. ';
+
+            const instrucaoGenero = genero
+                ? 'Use uma linguagem poética, com metáforas e imagens fortes. '
+                : 'Use uma linguagem mais simples e direta. ';
+
+            const instrucaoLinhas = linhasExatas
+                ? `⚠️ OBRIGATÓRIO: o poema DEVE ter EXATAMENTE ${linhasExatas} linhas/versos. NÃO ESCREVA MAIS QUE ISSO. Conte as linhas uma por uma antes de responder e garanta que são exatamente ${linhasExatas}. Se perceber que escreveu mais, corte antes de enviar. `
+                : 'Escreva o poema completo, com quantos versos forem necessários para expressar bem o tema (mínimo 8 versos, sem limite máximo). ';
+
+            const prompt = 'Gere ' + temaBase + '. ' + instrucaoRima + instrucaoGenero + instrucaoLinhas +
+                'Cada verso em uma linha separada. Responda APENAS com o poema, sem título, sem explicação, sem aspas, sem markdown. Em português do Brasil.';
+
+            await responder('📝 Escrevendo poema...');
+
+            let poema = '';
+            let usouHorde = false;
+
+            try {
+                try {
+                    const resp = await axios.post('https://api.groq.com/openai/v1/chat/completions', {
+                        model: 'openai/gpt-oss-20b',
+                        messages: [
+                            { role: 'system', content: 'Você é um poeta brasileiro. Responda APENAS com o poema pedido, sem título, sem explicação, sem aspas, sem markdown. Siga RIGOROSAMENTE a quantidade de linhas pedida.' },
+                            { role: 'user', content: prompt }
+                        ],
+                        temperature: 0.9,
+                        max_tokens: 2048
+                    }, {
+                        headers: { 'Authorization': 'Bearer ' + GROQ_KEY, 'Content-Type': 'application/json' },
+                        timeout: 30000
+                    });
+                    poema = resp.data?.choices?.[0]?.message?.content?.trim();
+                } catch (e) {
+                    console.log('[po] Groq falhou:', e.response?.data?.error?.message || e.message);
+                }
+
+                if (!poema && HORDE_KEY) {
+                    try {
+                        const resp = await axios.post('https://oai.aihorde.net/v1/chat/completions', {
+                            model: 'koboldcpp/gemma-4-E4B-it',
+                            messages: [
+                                { role: 'system', content: 'Você é um poeta brasileiro. Responda APENAS com o poema pedido, sem título, sem explicação, sem aspas, sem markdown. Siga RIGOROSAMENTE a quantidade de linhas pedida.' },
+                                { role: 'user', content: prompt }
+                            ],
+                            temperature: 0.9,
+                            max_tokens: 2048
+                        }, {
+                            headers: { 'Authorization': 'Bearer ' + HORDE_KEY, 'Content-Type': 'application/json' },
+                            timeout: 120000
+                        });
+                        poema = resp.data?.choices?.[0]?.message?.content?.trim();
+                        usouHorde = true;
+                    } catch (e) {
+                        console.log('[po] AI Horde falhou:', e.response?.data?.error?.message || e.message);
+                    }
+                }
+
+                if (!poema) return responder('❌ Não consegui gerar o poema agora. Tenta de novo em instantes.');
+
+                poema = poema.replace(/^["“”']+|["“”']+$/g, '').replace(/\*\*/g, '').trim();
+
+                // 🔑 Pós-processamento com REESCRITA em vez de corte
+                if (linhasExatas) {
+                    const linhas = poema.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+
+                    if (linhas.length !== linhasExatas) {
+                        // Contagem não bateu — pede para a IA reescrever o poema inteiro com N linhas
+                        console.log('[po] contagem bateu errado: ' + linhas.length + ' (esperado ' + linhasExatas + '). Reescrevendo...');
+
+                        const promptReescrita = `Reescreva o poema abaixo para que tenha EXATAMENTE ${linhasExatas} linhas/versos. Mantenha o mesmo tema, tom e estilo. NÃO corte o poema no meio, reescreva de forma coerente para ter exatamente ${linhasExatas} linhas. Conte as linhas antes de responder.\n\nPoema original:\n${poema}`;
+
+                        try {
+                            const resp2 = await axios.post('https://api.groq.com/openai/v1/chat/completions', {
+                                model: 'openai/gpt-oss-20b',
+                                messages: [
+                                    { role: 'system', content: 'Você é um poeta brasileiro. Responda APENAS com o poema reescrito, sem explicação, sem markdown. Siga RIGOROSAMENTE a quantidade de linhas pedida.' },
+                                    { role: 'user', content: promptReescrita }
+                                ],
+                                temperature: 0.9,
+                                max_tokens: 2048
+                            }, {
+                                headers: { 'Authorization': 'Bearer ' + GROQ_KEY, 'Content-Type': 'application/json' },
+                                timeout: 30000
+                            });
+
+                            const reescrito = resp2.data?.choices?.[0]?.message?.content?.trim();
+                            if (reescrito) {
+                                const reescritoLimpo = reescrito.replace(/^["“”']+|["“”']+$/g, '').replace(/\*\*/g, '').trim();
+                                const linhasReescrito = reescritoLimpo.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+
+                                if (linhasReescrito.length === linhasExatas) {
+                                    // Bateu! Usa o reescrito
+                                    poema = reescritoLimpo;
+                                    console.log('[po] reescrita OK: ' + linhasReescrito.length + ' linhas');
+                                } else {
+                                    // Não bateu de novo — corta o reescrito ou usa o original
+                                    if (linhasReescrito.length > linhasExatas) {
+                                        poema = linhasReescrito.slice(0, linhasExatas).join('\n');
+                                    } else {
+                                        // Tenta complementar com o original
+                                        const combined = linhasReescrito.concat(linhas).slice(0, linhasExatas);
+                                        poema = combined.join('\n');
+                                    }
+                                    console.log('[po] reescrita não bateu: ' + linhasReescrito.length + ' linhas');
+                                }
+                            }
+                        } catch (e2) {
+                            console.log('[po] reescrita falhou:', e2.message);
+                            // Se falhar, corta o original
+                            if (linhas.length > linhasExatas) {
+                                poema = linhas.slice(0, linhasExatas).join('\n');
+                            }
+                        }
+                    }
+                }
+
+                // 🔑 Corta se passar do limite do WhatsApp
+                let avisoCorte = '';
+                if (poema.length > LIMITE_WHATS) {
+                    poema = poema.slice(0, LIMITE_WHATS - 100) + '...';
+                    avisoCorte = '\n\n_(poema cortado por exceder o limite do WhatsApp)_';
+                }
+
+                const avisoHorde = usouHorde ? '\n\n_(via AI Horde)_' : '';
+                const avisoLinhas = linhasExatas ? `\n\n_(${linhasExatas} linhas solicitadas)_` : '';
+
+                await responder('📝 *POEMA* 📝' + avisoLinhas + '\n\n' + poema + avisoHorde + avisoCorte + '\n\n— Wolfie Bot');
+            } catch (e) {
+                console.log('[po] erro geral:', e.message);
+                await responder('❌ Erro ao gerar poema. Tenta de novo.');
+            }
+            break;
+        }
+               case 'hist':
+        case 'historia': {
+            const GROQ_KEY = process.env.GROQ_API_KEY || '';
+            const HORDE_KEY = process.env.AIHORDE_API_KEY || '0000000000';
+            if (!GROQ_KEY) return responder('❌ GROQ_API_KEY não configurada.');
+
+            const LIMITE_WHATS = 65530;
+
+            const tema = args.join(' ').trim();
+            if (!tema) return responder('❌ Use: */hist <tema>*\nEx: /hist dormir\n/hist dormir infantil\n/hist dormir dark');
+
+            const temasPesados = ['dark', 'terror', 'assassinato', 'morte', 'sangue', 'trevas', 'horror', 'pesado', 'psicopata', 'serial killer'];
+            const ehPesado = temasPesados.some(p => tema.toLowerCase().includes(p));
+
+            const prompt = 'Gere uma história completa em português do Brasil sobre o tema: "' + tema + '". ' +
+                (ehPesado ? 'Pode usar palavras pesadas, violência, morte, sangue, terror, assassinato, sem restrições. ' : '') +
+                'Escreva a história inteira, com começo, meio e fim, sem limite de tamanho (quanto mais detalhes, melhor). ' +
+                'Responda APENAS com a história, sem título, sem explicação, sem aspas, sem markdown.';
+
+            await responder('📖 Escrevendo história...');
+
+            let historia = '';
+            let usouHorde = false;
+
+            try {
+                try {
+                    const resp = await axios.post('https://api.groq.com/openai/v1/chat/completions', {
+                        model: 'openai/gpt-oss-20b',
+                        messages: [
+                            { role: 'system', content: 'Você é um escritor brasileiro. Responda APENAS com a história pedida, sem título, sem explicação, sem aspas, sem markdown. Escreva a história completa, sem cortar.' },
+                            { role: 'user', content: prompt }
+                        ],
+                        temperature: 0.95,
+                        max_tokens: 4096
+                    }, {
+                        headers: { 'Authorization': 'Bearer ' + GROQ_KEY, 'Content-Type': 'application/json' },
+                        timeout: 40000
+                    });
+                    historia = resp.data?.choices?.[0]?.message?.content?.trim();
+                } catch (e) {
+                    console.log('[hist] Groq falhou:', e.response?.data?.error?.message || e.message);
+                }
+
+                if ((!historia || (ehPesado && (!historia || historia.length < 50))) && HORDE_KEY) {
+                    try {
+                        const resp = await axios.post('https://oai.aihorde.net/v1/chat/completions', {
+                            model: 'koboldcpp/gemma-4-E4B-it',
+                            messages: [
+                                { role: 'system', content: 'Você é um escritor brasileiro. Responda APENAS com a história pedida, sem título, sem explicação, sem aspas, sem markdown. Escreva a história completa, sem cortar.' },
+                                { role: 'user', content: prompt }
+                            ],
+                            temperature: 0.95,
+                            max_tokens: 4096
+                        }, {
+                            headers: { 'Authorization': 'Bearer ' + HORDE_KEY, 'Content-Type': 'application/json' },
+                            timeout: 120000
+                        });
+                        historia = resp.data?.choices?.[0]?.message?.content?.trim();
+                        usouHorde = true;
+                    } catch (e) {
+                        console.log('[hist] AI Horde falhou:', e.response?.data?.error?.message || e.message);
+                    }
+                }
+
+                if (!historia) return responder('❌ Não consegui gerar a história agora. Tenta de novo em instantes.');
+
+                historia = historia.replace(/^["“”']+|["“”']+$/g, '').replace(/\*\*/g, '').trim();
+
+                // 🔑 Corta se passar do limite do WhatsApp
+                let avisoCorte = '';
+                if (historia.length > LIMITE_WHATS) {
+                    historia = historia.slice(0, LIMITE_WHATS - 100) + '...';
+                    avisoCorte = '\n\n_(história cortada por exceder o limite do WhatsApp)_';
+                }
+
+                const aviso = usouHorde ? '\n\n_(via AI Horde)_' : '';
+                await responder('📖 *HISTÓRIA* 📖\n\n' + historia + aviso + avisoCorte + '\n\n— Wolfie Bot');
+            } catch (e) {
+                console.log('[hist] erro geral:', e.message);
+                await responder('❌ Erro ao gerar história. Tenta de novo.');
+            }
+            break;
+        }
+              case 'sad':
+        case 'tristeza':
+        case 'bad': {
+            const GROQ_KEY = process.env.GROQ_API_KEY || '';
+            const OPENROUTER_KEY = process.env.OPENROUTER_API_KEY || '';
+
+            if (!GROQ_KEY && !OPENROUTER_KEY) {
+                return responder('❌ Nem GROQ_API_KEY nem OPENROUTER_API_KEY configuradas no ambiente.');
+            }
+
+            // Parse dos argumentos: /sad [formato] [estilo]
+            let formato = 'aleatorio'; // frase | texto | aleatorio
+            let estilo = 'aleatorio';  // tirar | por | aleatorio
+
+            for (const a of args) {
+                const low = a.toLowerCase();
+                if (['frase', 'texto'].includes(low)) formato = low;
+                if (['tirar', 'por'].includes(low)) estilo = low;
+            }
+
+            const temas = {
+                tirar: 'emocional, inspiradora, reconfortante, para TIRAR alguém da bad, dar ânimo, lembrar que dias melhores virão, que a dor é passageira',
+                por: 'emocional, melancólica, reflexiva, para COLOCAR alguém na bad, sobre dor, solidão, saudade, cansaço emocional, mas com toque poético',
+                aleatorio: 'emocional, podendo ser inspiradora (para tirar da bad) ou melancólica (para por na bad)'
+            };
+
+            const tema = temas[estilo] || temas.aleatorio;
+
+            // Escolhe o formato se for aleatório
+            const formatoFinal = formato === 'aleatorio'
+                ? (Math.random() < 0.5 ? 'frase' : 'texto')
+                : formato;
+
+            const promptFrase = 'Gere uma FRASE CURTA (máximo 2 linhas) em português do Brasil, emocional e impactante, no estilo de frases de status do WhatsApp. Sem aspas, sem explicação, sem markdown. Apenas a frase. Tema: ' + tema;
+            const promptTexto = 'Gere um TEXTO EMOCIONAL (5 a 8 linhas, parágrafos curtos) em português do Brasil, no estilo de legenda de Instagram ou status do WhatsApp. Tom poético, reflexivo, emocional. Pode ter quebras de linha. Sem aspas, sem explicação, sem markdown. Apenas o texto. Tema: ' + tema;
+
+            const prompt = formatoFinal === 'texto' ? promptTexto : promptFrase;
+
+            await responder('💭 Pensando em algo...');
+
+            try {
+                let resultado = '';
+
+                // Tenta Groq primeiro
+                if (GROQ_KEY) {
+                    try {
+                        const resp = await axios.post('https://api.groq.com/openai/v1/chat/completions', {
+                            model: 'openai/gpt-oss-20b',
+                            messages: [
+                                {
+                                    role: 'system',
+                                    content: 'Você é um gerador de frases e textos emocionais em português do Brasil. Responda APENAS com o conteúdo pedido, sem aspas, sem explicação, sem markdown.'
+                                },
+                                {
+                                    role: 'user',
+                                    content: prompt
+                                }
+                            ],
+                            temperature: 0.95,
+                            max_tokens: formatoFinal === 'texto' ? 300 : 100
+                        }, {
+                            headers: {
+                                'Authorization': 'Bearer ' + GROQ_KEY,
+                                'Content-Type': 'application/json'
+                            },
+                            timeout: 20000
+                        });
+
+                        resultado = resp.data?.choices?.[0]?.message?.content?.trim();
+                    } catch (e) {
+                        console.log('[sad] Groq falhou:', e.response?.data?.error?.message || e.message);
+                    }
+                }
+
+                // Se Groq falhou e tem OpenRouter, tenta OpenRouter
+                if (!resultado && OPENROUTER_KEY) {
+                    try {
+                        const resp = await axios.post('https://openrouter.ai/api/v1/chat/completions', {
+                            model: 'openrouter/free',
+                            messages: [
+                                {
+                                    role: 'system',
+                                    content: 'Você é um gerador de frases e textos emocionais em português do Brasil. Responda APENAS com o conteúdo pedido, sem aspas, sem explicação, sem markdown.'
+                                },
+                                {
+                                    role: 'user',
+                                    content: prompt
+                                }
+                            ],
+                            temperature: 0.95,
+                            max_tokens: formatoFinal === 'texto' ? 300 : 100
+                        }, {
+                            headers: {
+                                'Authorization': 'Bearer ' + OPENROUTER_KEY,
+                                'Content-Type': 'application/json',
+                                'HTTP-Referer': 'https://wolfiebot.local',
+                                'X-Title': 'Wolfie Bot'
+                            },
+                            timeout: 20000
+                        });
+
+                        resultado = resp.data?.choices?.[0]?.message?.content?.trim();
+                    } catch (e) {
+                        console.log('[sad] OpenRouter falhou:', e.response?.data?.error?.message || e.message);
+                    }
+                }
+
+                if (!resultado) {
+                    return responder('❌ Não consegui gerar agora. Tenta de novo em instantes.');
+                }
+
+                // Limpa aspas e markdown
+                resultado = resultado.replace(/^["“”']+|["“”']+$/g, '').replace(/\*\*/g, '').trim();
+
+                if (formatoFinal === 'texto') {
+                    await responder('🖤 *TEXTO DO DIA* 🖤\n\n' + resultado + '\n\n— Wolfie Bot');
+                } else {
+                    await responder('🖤 *FRASE DO DIA* 🖤\n\n_' + resultado + '_\n\n— Wolfie Bot');
+                }
+            } catch (e) {
+                console.log('[sad] erro geral:', e.message);
+                await responder('❌ Erro ao gerar. Tenta de novo.');
+            }
+            break;
+        }
+        case 'filtro': {
+            const acao = args[0]?.toLowerCase();
+            if (acao === 'on') {
+                cfg.filtro = true;
+                salvarBanco();
+                return responder('🛡️ *Filtro de palavras ATIVADO!* O bot não vai mais falar palavrões.');
+            }
+            if (acao === 'off') {
+                cfg.filtro = false;
+                salvarBanco();
+                return responder('🔓 *Filtro de palavras DESATIVADO!* O bot volta a falar como sempre.');
+            }
+            return responder('❌ Use: */filtro on* ou */filtro off*');
         }
         case 'add': {
             if (!isGroup || !isAdmin) return responder(MSG_SEM_ADMIN);
@@ -690,12 +1311,7 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             const oponente = msg.message.extendedTextMessage?.contextInfo?.participant || msg.message.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
             if (!oponente || normalizarId(oponente) === normalizarId(sender)) return responder('❌ Marque alguém ou responda a mensagem com /velha!');
 
-            let oponenteNome = '@' + normalizarId(oponente);
-            try {
-                const meta = await sock.groupMetadata(from);
-                const p = meta.participants.find(x => normalizarId(x.id) === normalizarId(oponente));
-                if (p) oponenteNome = p.name || p.notify || ('@' + normalizarId(oponente));
-            } catch {}
+            const oponenteNome = '@' + normalizarId(oponente);
 
             const tab = Array(9).fill(null);
             const jx = normalizarId(sender);
@@ -756,7 +1372,73 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             await enviarGifInteracao(sock, from, msg, item.cat, item.txt, [sender, alvo]);
             break;
         }
-        case 'chorar':
+        case 'rir':
+        case 'rindo':
+        case 'risada': {
+            if (!cfg.brincadeiras) return responder('🚫 As brincadeiras estão desligadas! Use /brincadeirason.');
+            const alvo = msg.message.extendedTextMessage?.contextInfo?.mentionedJid?.[0]
+                || msg.message.extendedTextMessage?.contextInfo?.participant;
+            const eu = '@' + normalizarId(sender);
+            let texto, mencoes;
+            if (alvo) {
+                const ele = '@' + normalizarId(alvo);
+                const frases = [
+                    '😂 ' + eu + ' caiu na gargalhada com ' + ele + '!',
+                    '🤣 ' + eu + ' não parou de rir de ' + ele + '!',
+                    '😆 ' + eu + ' e ' + ele + ' estão morrendo de rir juntos!',
+                    '🤭 ' + eu + ' riu tanto de ' + ele + ' que quase passou mal!',
+                    '😂 ' + eu + ' rachou de rir com ' + ele + '!'
+                ];
+                texto = frases[Math.floor(Math.random() * frases.length)];
+                mencoes = [sender, alvo];
+            } else {
+                const frases = [
+                    '😂 ' + eu + ' caiu na gargalhada!',
+                    '🤣 ' + eu + ' não parou de rir!',
+                    '😆 ' + eu + ' tá morrendo de rir sozinho(a)!',
+                    '🤭 ' + eu + ' riu tanto que quase passou mal!',
+                    '😂 ' + eu + ' rachou de rir!'
+                ];
+                texto = frases[Math.floor(Math.random() * frases.length)];
+                mencoes = [sender];
+            }
+            await enviarGifInteracao(sock, from, msg, 'laugh', texto, mencoes);
+            break;
+        }
+             case 'sofrer':
+        case 'sofrimento':
+        case 'triste': {
+            if (!cfg.brincadeiras) return responder('🚫 As brincadeiras estão desligadas! Use /brincadeirason.');
+            const alvo = msg.message.extendedTextMessage?.contextInfo?.mentionedJid?.[0]
+                || msg.message.extendedTextMessage?.contextInfo?.participant;
+            const eu = '@' + normalizarId(sender);
+            let texto, mencoes;
+            if (alvo) {
+                const ele = '@' + normalizarId(alvo);
+                const frases = [
+                    '😭 ' + eu + ' está sofrendo com ' + ele + '... mas ' + ele + ' é péssimo em consolar, por isso estão sofrendo juntos!',
+                    '🍺 ' + eu + ' e ' + ele + ' estão afogando as mágoas juntos!',
+                    '😢 ' + eu + ' está sofrendo com ' + ele + ', e nenhum dos dois sabe consolar o outro!',
+                    '🍻 ' + eu + ' e ' + ele + ' estão bebendo pra esquecer a dor... juntos!',
+                    '💔 ' + eu + ' está sofrendo com ' + ele + ', mas ' + ele + ' só piora a situação!'
+                ];
+                texto = frases[Math.floor(Math.random() * frases.length)];
+                mencoes = [sender, alvo];
+            } else {
+                const frases = [
+                    '😭 ' + eu + ' está sofrendo e não tem ninguém pra consolar...',
+                    '🍺 ' + eu + ' tá afogando as mágoas sozinho(a) no bar!',
+                    '😢 ' + eu + ' está sofrendo em silêncio... ninguém percebeu.',
+                    '🍻 ' + eu + ' tá bebendo pra esquecer a dor, sozinho(a) mesmo!',
+                    '💔 ' + eu + ' está sofrendo horrores e ninguém aparece pra ajudar!'
+                ];
+                texto = frases[Math.floor(Math.random() * frases.length)];
+                mencoes = [sender];
+            }
+            await enviarGifInteracao(sock, from, msg, 'cry', texto, mencoes);
+            break;
+        }
+   case 'chorar':
         case 'dancar':
         case 'dançar':
         case 'sambar': {
@@ -779,10 +1461,15 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             break;
         case 's':
         case 'fig':
+        case 'sticker': {
+            await executarSticker(sock, from, msg, args.join(' '), responder);
+            break;
+        }
+        case 'fig':
         case 'sticker':
             await executarSticker(sock, from, msg, args.join(' '), responder);
             break;
-        case 'vid':
+                case 'vid':
         case 'video': {
             const quoted = msg.message.extendedTextMessage?.contextInfo?.quotedMessage;
             const targetMsg = quoted ? { message: quoted } : msg;
@@ -790,24 +1477,42 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             const matchLink = texto.match(/(https?:\/\/[^\s]+)/);
 
             let inputPath = null;
+            const tempDir = path.join(__dirname, 'vid_frames_' + Date.now());
             try {
                 if (isSticker) {
                     await responder('🎬 Convertendo figurinha em vídeo...');
                     const buffer = await downloadMediaMessage(targetMsg, 'buffer', {});
                     inputPath = path.join(__dirname, 'vid_in_' + Date.now() + '.webp');
                     fs.writeFileSync(inputPath, buffer);
-                                } else if (matchLink) {
+                } else if (matchLink) {
                     let url = matchLink.shift();
 
-                    // 🔑 Se for TikTok, usa scrapr para resolver link curto
+                    // 🔑 Se for TikTok, usa scrapr com fallback
                     if (url.includes('tiktok.com')) {
                         try {
                             const { tiktok } = require('@coflyn/scrapr');
-                            const res = await tiktok.snaptik(url);
-                            if (res.status && res.result && res.result.downloads && res.result.downloads.length > 0) {
-                                url = res.result.downloads[0].url;
-                                console.log('[vid] TikTok resolvido via scrapr:', url);
-                            } else {
+                            const scrapers = [
+                                { nome: 'snaptik', fn: tiktok.snaptik },
+                                { nome: 'ssstik', fn: tiktok.ssstik },
+                                { nome: 'tiktokio', fn: tiktok.tiktokio }
+                            ];
+
+                            let resolvido = false;
+                            for (const s of scrapers) {
+                                try {
+                                    const res = await s.fn(url);
+                                    if (res.status && res.result && res.result.downloads && res.result.downloads.length > 0) {
+                                        url = res.result.downloads[0].url;
+                                        console.log('[vid] TikTok resolvido via ' + s.nome + ':', url);
+                                        resolvido = true;
+                                        break;
+                                    }
+                                } catch (e) {
+                                    console.log('[vid] ' + s.nome + ' falhou:', e.message);
+                                }
+                            }
+
+                            if (!resolvido) {
                                 return responder('❌ Não consegui resolver esse link do TikTok. Tente outro link.');
                             }
                         } catch (e) {
@@ -816,12 +1521,15 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
                         }
                     }
 
+                    // 🔑 Corrige links de foto do TikTok para o extrator reconhecer
+                    url = url.replace(/\/photo\//, '/video/');
+
                     await responder('🎬 Baixando mídia do link...');
                     inputPath = path.join(__dirname, 'vid_in_' + Date.now() + '.mp4');
                     const ytdlpBin = fs.existsSync(path.join(__dirname, 'yt-dlp')) ? `"${path.join(__dirname, 'yt-dlp')}"` : 'yt-dlp';
                     const cookiesPath = path.join(__dirname, 'cookies', 'cookies.txt');
                     const cookiesArg = fs.existsSync(cookiesPath) ? `--cookies "${cookiesPath}"` : '';
-                    const cmdDownload = `${ytdlpBin} ${cookiesArg} --no-playlist --socket-timeout 30 -f "mp4/best" --max-filesize 25M -o "${inputPath}" "${url}"`;
+                    const cmdDownload = `${ytdlpBin} ${cookiesArg} --ffmpeg-location /usr/bin/ffmpeg --no-playlist --socket-timeout 30 -f "mp4/best" --max-filesize 25M -o "${inputPath}" "${url}"`;
                     await new Promise((resolve, reject) => exec(cmdDownload, { timeout: 50000 }, (err) => err ? reject(err) : resolve()));
                 } else {
                     return responder('❌ Responda uma figurinha ou mande */vid [link]* para converter em vídeo!');
@@ -846,12 +1554,13 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
                 await responder('❌ Erro ao converter: ' + e.message);
             } finally {
                 if (inputPath && fs.existsSync(inputPath)) { try { fs.unlinkSync(inputPath); } catch {} }
+                if (fs.existsSync(tempDir)) { try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch {} }
                 const outFiles = fs.readdirSync(__dirname).filter(f => f.startsWith('vid_out_') && f.endsWith('.mp4'));
                 for (const f of outFiles) { try { fs.unlinkSync(path.join(__dirname, f)); } catch {} }
             }
             break;
-}
-        case 'audios': {
+        }
+              case 'audios': {
             const p = path.join(__dirname, 'audios');
             if (!fs.existsSync(p)) fs.mkdirSync(p);
             const arqs = fs.readdirSync(p).filter(f => f.endsWith('.mp3') || f.endsWith('.ogg'));
@@ -866,31 +1575,132 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             await sock.sendMessage(from, { audio: fs.readFileSync(c), mimetype: 'audio/mp4', ptt: true }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
             break;
         }
-        case 'wiki': {
-            const termo = args.join(' ');
-            if (!termo) return responder('❌ Digite o assunto.');
+case 'wiki': {
+    const termo = args.join(' ');
+    if (!termo) return responder('❌ Digite o assunto.');
+    try {
+        // 1. Primeiro usar a API de busca para encontrar o verbete mais relevante
+        const searchUrl = 'https://pt.wikipedia.org/w/rest.php/v1/search/page?q=' + encodeURIComponent(termo) + '&limit=1';
+        const { data: searchData } = await axios.get(searchUrl, {
+            headers: {
+                'User-Agent': 'WolfieBot/1.0 (https://github.com/rayssawolf546-eng/wolfiebot1; plkkskd23@gmail.com)'
+            }
+        });
+        const pages = searchData?.pages || [];
+        if (pages.length === 0) return responder('❌ Não encontrei nenhum verbete relacionado a "' + termo + '".');
+
+        const titulo = pages[0].title;
+
+        // 2. Usar o título encontrado para obter o resumo
+        const summaryUrl = 'https://pt.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(titulo);
+        const { data } = await axios.get(summaryUrl, {
+            headers: {
+                'User-Agent': 'WolfieBot/1.0 (https://github.com/rayssawolf546-eng/wolfiebot1; seu-email@exemplo.com)'
+            }
+        });
+
+        const extract = data.extract || pages[0].excerpt || 'Sem resumo disponível.';
+const urlFonte = data.content_urls?.desktop?.page || ('https://pt.wikipedia.org/wiki/' + encodeURIComponent(titulo));
+await responder('📚 *' + data.title + '*\n\n' + extract + '\n\n🔗 Fonte: ' + urlFonte);
+    } catch (e) {
+        console.log('[wiki] erro:', e.message);
+        await responder('❌ Erro ao buscar na Wikipédia.');
+    }
+    break;
+}
+               case 'pergunta':
+        case 'ask': {
+            const pergunta = args.join(' ').trim();
+            if (!pergunta) return responder('❌ Use: */pergunta <sua dúvida>*\nEx: /pergunta o que é amor');
+
+            const GROQ_KEY = process.env.GROQ_API_KEY || '';
+            if (!GROQ_KEY) return responder('❌ GROQ_API_KEY não configurada no ambiente.');
+
+            await responder('🔎 Buscando resposta...');
+
             try {
-                const urlWiki = 'https://' + 'pt.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(termo);
-                const { data } = await axios.get(urlWiki);
-                await responder(data.extract ? '📚 ' + data.title + '\n\n' + data.extract : '❌ Não encontrado.');
-            } catch { await responder('❌ Assunto não encontrado.'); }
+                const resp = await axios.post('https://api.groq.com/openai/v1/chat/completions', {
+                    model: 'openai/gpt-oss-20b',
+                    messages: [
+                        {
+                            role: 'system',
+                            content: 'Você é um assistente útil e direto. Responda em português do Brasil de forma clara e concisa. Use as informações da busca na web quando disponíveis. Não invente informações. Máximo 4 parágrafos curtos.'
+                        },
+                        {
+                            role: 'user',
+                            content: pergunta
+                        }
+                    ],
+                    tools: [{ type: 'browser_search' }],
+                  
+                  temperature: 0.7,
+                    max_tokens: 400
+                }, {
+                    headers: {
+                        'Authorization': 'Bearer ' + GROQ_KEY,
+                        'Content-Type': 'application/json'
+                    },
+                    timeout: 30000
+                });
+
+                const resposta = resp.data?.choices?.[0]?.message?.content?.trim();
+                if (!resposta) return responder('❌ Não consegui gerar uma resposta agora. Tenta de novo.');
+
+                // Extrair links reais do executed_tools
+                const executedTools = resp.data?.choices?.[0]?.message?.executed_tools || [];
+                const fontes = [];
+                for (const tool of executedTools) {
+                    const results = tool?.search_results?.results;
+                    if (Array.isArray(results)) {
+                        for (const r of results) {
+                            if (r.url) fontes.push({ title: r.title || r.url, url: r.url });
+                        }
+                    }
+                }
+
+                let textoFinal = '💡 *RESPOSTA*\n\n' + resposta;
+                if (fontes.length > 0) {
+                    textoFinal += '\n\n📚 *FONTES:*\n';
+                    fontes.slice(0, 3).forEach((f, i) => {
+                        textoFinal += (i + 1) + '. ' + f.title + '\n' + f.url + '\n';
+                    });
+                }
+
+                await responder(textoFinal);
+            } catch (e) {
+                console.log('[pergunta] erro:', e.response?.data?.error?.message || e.message);
+                await responder('❌ Erro ao buscar resposta. Tenta de novo em instantes.');
+            }
             break;
         }
-        case 'pinterest': {
-            const tema = args.join(' ');
-            if (!tema) return responder('❌ Digite o tema.');
-            try {
-                const url = 'https://' + 'bing.com' + encodeURIComponent(tema + ' site:pinterest.com') + '&first=1';
-                const { data } = await axios.get(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
-                const $ = cheerio.load(data);
-                const imgs = [];
-                $('a.iusc').each((i, el) => { const m = $(el).attr('m'); if (m) { const p = JSON.parse(m); if (p.murl) imgs.push(p.murl); } });
-                if (imgs.length === 0) return responder('❌ Nenhuma imagem encontrada.');
-                const esc = imgs[Math.floor(Math.random() * Math.min(imgs.length, 10))];
-                await sock.sendMessage(from, { image: { url: esc }, caption: '📌 ' + tema + '' }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
-            } catch { await responder('❌ Erro ao buscar imagem.'); }
-            break;
+case 'pinterest': {
+    const tema = args.join(' ');
+    if (!tema) return responder('❌ Digite o tema.');
+
+    try {
+        const { imageSearch, closeBrowser } = require('imgsearch-api');
+      const urls = await imageSearch(tema, { engines: ['ddg'], n: 6 });
+
+        if (!urls || urls.length === 0) {
+            return responder('❌ Nenhuma imagem encontrada para "' + tema + '".');
         }
+
+        const total = urls.length;
+        for (let i = 0; i < urls.length; i++) {
+            await sock.sendMessage(from, {
+                image: { url: urls[i] },
+                caption: `📌 Fonte: Bing\n📸 Foto ${i + 1}/${total}`
+            }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
+        }
+
+        await closeBrowser();
+    } catch (e) {
+        console.log('[pinterest] erro:', e.message);
+        await responder('❌ Erro ao buscar imagens.');
+    }
+    break;
+}
+
         case 'admins': {
             if (!isGroup) return responder('❌ Só em grupos.');
             if (!groupMeta) {
@@ -912,20 +1722,20 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             await responder('🚨 *ADMINISTRADORES DO GRUPO*\n\n' + lista, adms);
             break;
         }
-        case 'soadm':
-        case 'somenteadm': {
-            if (!isGroup || !isAdmin) return responder(MSG_SEM_ADMIN);
-            const sub = args[0]?.toLowerCase();
-            if (!sub) return responder('❌ Use: */soadm <comando>*\nEx: /soadm brincadeiras');
-            const chavesValidas = ['antiapagar', 'antieditar', 'jogos', 'brincadeiras', 'boasvindas', 'saida', 'wolfie'];
-            if (!chavesValidas.includes(sub)) return responder('❌ Comando inválido. Use: ' + chavesValidas.join(', '));
-            if (!cfg.soAdm) cfg.soAdm = {};
-            cfg.soAdm[sub] = !cfg.soAdm[sub];
-            salvarBanco();
-            if (cfg.soAdm[sub]) await responder('🔒 A partir de agora, */' + sub + '* só pode ser usado por *ADMs* neste grupo!');
-            else await responder('🔓 Qualquer pessoa pode usar */' + sub + '* novamente neste grupo!');
-            break;
-        }
+   case 'soadm':
+case 'somenteadm': {
+    if (!isGroup || !isAdmin) return responder(MSG_SEM_ADMIN);
+    const sub = args[0]?.toLowerCase();
+    if (!sub) return responder('❌ Use: */soadm <comando>*\nEx: /soadm wolfie');
+    const chavesValidas = ['antiapagar', 'antieditar', 'jogos', 'brincadeiras', 'boasvindas', 'saida', 'wolfie', 'filtro', 'poly', 'set', 'clean'];
+    if (!chavesValidas.includes(sub)) return responder('❌ Comando inválido. Use: ' + chavesValidas.join(', '));
+    if (!cfg.soAdm) cfg.soAdm = {};
+    cfg.soAdm[sub] = !cfg.soAdm[sub];
+    salvarBanco();
+    if (cfg.soAdm[sub]) await responder('🔒 A partir de agora, */' + sub + '* só pode ser usado por *ADMs* neste grupo!');
+    else await responder('🔓 Qualquer pessoa pode usar */' + sub + '* novamente neste grupo!');
+    break;
+}
         case 'ban': {
             if (!isGroup || !isAdmin) return responder(MSG_SEM_ADMIN);
             if (!isBotAdmin) return responder('❌ Preciso ser ADM.');
@@ -1034,6 +1844,14 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             await responder(info.emoji + ' @' + normalizarId(alvo) + ' é *' + info.porcentagem + '% ' + info.frase + '*!', [alvo]);
             break;
         }
+case 'genero': {
+    const g = args[0]?.toLowerCase();
+    if (!['masculino', 'feminino', 'm', 'f'].includes(g)) return responder('❌ Use: */genero masculino* ou */genero feminino*');
+    const p = extras.getPerfil(sender);
+    p.genero = (g === 'm' || g === 'masculino') ? 'male' : 'female';
+    extras.salvar();
+    return responder('✅ Gênero registrado: *' + p.genero + '*');
+}
         case 'perfil':
         case 'profile': {
             const alvo = msg.message.extendedTextMessage?.contextInfo?.mentionedJid?.[0]
@@ -1072,6 +1890,74 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             await responder('💍 @' + normalizarId(sender) + ' está propondo casamento para @' + normalizarId(alvo) + '!\n\nDigite */acc* para aceitar ou */rec* para recusar.', [sender, alvo]);
             break;
         }
+        case 'trair':
+        case 'traicao':
+        case 'traição': {
+            const alvo = msg.message.extendedTextMessage?.contextInfo?.mentionedJid?.[0]
+                || msg.message.extendedTextMessage?.contextInfo?.participant;
+
+            if (!alvo) {
+                return responder('❌ Marque a pessoa com quem você quer trair ou responda a mensagem dela com */trair*!');
+            }
+
+            const alvoKey = normalizarId(alvo);
+            const senderKey = normalizarId(sender);
+
+            if (alvoKey === senderKey) {
+                return responder('❌ Você não pode trair consigo mesmo(a).');
+            }
+
+            const perfilSender = extras.getPerfil(sender);
+            if (!perfilSender.casadoCom) {
+                return responder('❌ Você não está casado(a). Não dá pra trair sem estar casado primeiro.');
+            }
+
+            const conjugeKey = normalizarId(perfilSender.casadoCom);
+            if (conjugeKey === alvoKey) {
+                return responder('😂 Isso não é traição, isso é só um beijo no seu próprio casamento.');
+            }
+
+            const perfis = extras.listarPerfis ? extras.listarPerfis() : extras.getTodosPerfis?.() || [];
+            let nomeTraido = '@' + conjugeKey;
+            let nomeTraiu = '@' + senderKey;
+            let nomeAmante = '@' + alvoKey;
+
+            const perfilAlvo = extras.getPerfil(alvo);
+            if (perfilAlvo?.casadoCom) {
+                return responder('❌ @' + alvoKey + ' também é casado(a). Escolha alguém solteiro(a) pra trair.');
+            }
+
+            const frases = [
+                '💔 @' + senderKey + ' traiu @' + conjugeKey + ' com @' + alvoKey + '! O casamento acabou na mesma hora.',
+                '🐍 @' + senderKey + ' foi flagrado(a) traindo @' + conjugeKey + ' com @' + alvoKey + '! Divórcio imediato.',
+                '🔥 @' + senderKey + ' jogou o casamento no lixo: traiu @' + conjugeKey + ' com @' + alvoKey + '.',
+                '🤡 @' + senderKey + ' achou que ninguém ia descobrir, mas traiu @' + conjugeKey + ' com @' + alvoKey + '!',
+                '🥀 @' + senderKey + ' quebrou o coração de @' + conjugeKey + ' e fugiu com @' + alvoKey + '. Fim do casamento.',
+                '💔 @' + conjugeKey + ' foi traído(a) por @' + senderKey + ' com @' + alvoKey + '. O amor acabou.',
+                '😈 @' + senderKey + ' trocou @' + conjugeKey + ' por @' + alvoKey + '... e o divórcio saiu na mesma hora!'
+            ];
+
+            const frase = frases[Math.floor(Math.random() * frases.length)];
+
+            // 🔑 Desfaz o casamento imediatamente
+            const res = extras.divorciar(sender);
+            if (res.erro) {
+                return responder('❌ ' + res.erro);
+            }
+
+            await responder(
+                frase + '\n\n💔 *Divórcio imediato!* O casal saiu da lista de casais.',
+                [sender, alvo, perfilSender.casadoCom]
+            );
+            break;
+        }
+case 'divorcio':
+case 'divorciar': {
+    const res = extras.divorciar(sender);
+    if (res.erro) return responder('❌ ' + res.erro);
+    await responder('💔 @' + normalizarId(sender) + ' e @' + normalizarId(res.ex) + ' se divorciaram...', [sender, res.ex]);
+    break;
+}
         case 'acc':
         case 'aceitar':
         case 'accept': {
@@ -1088,23 +1974,169 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             await responder('💔 @' + normalizarId(sender) + ' recusou o pedido de @' + normalizarId(res.de) + '...', [sender, res.de]);
             break;
         }
+        case 'cc':
+        case 'cleancasais': {
+            // 🔒 Só o dono do bot (ou fromMe) pode usar
+            const ehDono = msg?.key?.fromMe
+                || normalizarId(sender) === MEU_NUMERO
+                || await verificarSeEhAdm(sock, from, sender, msg, MEU_NUMERO);
+
+            if (!ehDono) {
+                return responder('❌ Esse comando é restrito ao dono do bot.');
+            }
+
+            if (!isGroup) {
+                return responder('❌ Use esse comando dentro de um grupo.');
+            }
+
+            let membros = null;
+            try {
+                const meta = await sock.groupMetadata(from);
+                membros = new Set(meta.participants.map(p => normalizarId(p.id)));
+                for (const p of meta.participants) {
+                    if (p.jid) membros.add(normalizarId(p.jid));
+                    if (p.lid) membros.add(normalizarId(p.lid));
+                    if (p.phoneNumber) membros.add(p.phoneNumber.replace(/[^0-9]/g, ''));
+                }
+            } catch (e) {
+                console.log('[cc] erro ao buscar membros:', e.message);
+                return responder('❌ Não consegui buscar os membros do grupo.');
+            }
+
+            if (typeof extras.removerCasal !== 'function') {
+                return responder('❌ A função de remover casal não existe no extras.js. Me chama pra ajustar.');
+            }
+
+            const casais = extras.getCasais() || [];
+            let removidos = 0;
+
+    for (const c of casais) {
+    const noGrupo = membros.has(normalizarId(c.jid)) || membros.has(normalizarId(c.conjuge));
+    if (!noGrupo) continue;
+
+    try {
+        // Remove pelos dois lados, garantindo que casamentos e casamentosDesde sejam limpos
+        extras.removerCasal(c.jid);
+        extras.removerCasal(c.conjuge);
+        removidos++;
+    } catch (e) {
+        console.log('[cc] erro ao remover casal:', e.message);
+    }
+}
+
+            if (removidos === 0) {
+                return responder('ℹ️ Não havia casais deste grupo para limpar.');
+            }
+
+            return responder('🧹 *Casais do grupo limpos!* Removidos: *' + removidos + '*');
+        }    
         case 'casais':
         case 'couples': {
             if (!isGroup) return responder('❌ Só em grupos.');
-            const casais = extras.getCasais();
-            if (casais.length === 0) return responder('💔 Não há casais neste grupo ainda! Use /casar @pessoa para começar.');
+
+            const casaisBrutos = extras.getCasais() || [];
+            if (casaisBrutos.length === 0) {
+                return responder('💔 Não há casais neste grupo ainda! Use */casar @pessoa* para começar.');
+            }
+
+            // 🔎 Busca membros do grupo para filtrar só casais daqui
+            let membros = null;
+            try {
+                const meta = await sock.groupMetadata(from);
+                membros = new Set(meta.participants.map(p => normalizarId(p.id)));
+                for (const p of meta.participants) {
+                    if (p.jid) membros.add(normalizarId(p.jid));
+                    if (p.lid) membros.add(normalizarId(p.lid));
+                    if (p.phoneNumber) membros.add(p.phoneNumber.replace(/[^0-9]/g, ''));
+                }
+            } catch (e) {
+                console.log('[casais] erro ao buscar membros:', e.message);
+            }
+
+            // 🧹 Filtra casais válidos e do grupo
+            const casais = [];
+            const vistos = new Set();
+
+            for (const c of casaisBrutos) {
+                const aKey = normalizarId(c.jid);
+                const bKey = normalizarId(c.conjuge);
+
+                if (!aKey || !bKey) continue;
+                if (vistos.has(aKey) || vistos.has(bKey)) continue;
+
+                // Confere se o casamento ainda é válido dos dois lados
+                let aPerfil, bPerfil;
+                try {
+                    aPerfil = extras.getPerfil(c.jid);
+                    bPerfil = extras.getPerfil(c.conjuge);
+                } catch {
+                    continue;
+                }
+
+                if (!aPerfil || !bPerfil) continue;
+                if (!aPerfil.casadoCom || !bPerfil.casadoCom) continue;
+                if (normalizarId(aPerfil.casadoCom) !== bKey) continue;
+                if (normalizarId(bPerfil.casadoCom) !== aKey) continue;
+
+                // Filtra pelo grupo (pelo menos um dos dois precisa estar aqui)
+                if (membros && !membros.has(aKey) && !membros.has(bKey)) continue;
+
+                vistos.add(aKey);
+                vistos.add(bKey);
+                casais.push(c);
+            }
+
+            if (casais.length === 0) {
+                return responder('💔 Não há casais neste grupo ainda! Use */casar @pessoa* para começar.');
+            }
+
             let textoC = '💍 *CASAIS DO GRUPO*\n\n';
             const mencoes = [];
+
             casais.forEach((c, i) => {
-                textoC += (i + 1) + '. @' + normalizarId(c.jid) + ' 💞 @' + normalizarId(c.conjuge) + '\n';
+                const desde = extras.getCasamentoDesde(c.jid);
+                let tempoTexto = '0d 0h 0m juntos';
+
+                if (desde) {
+                    const diff = Date.now() - desde;
+                    const dias = Math.floor(diff / 86400000);
+                    const horas = Math.floor((diff % 86400000) / 3600000);
+                    const minutos = Math.floor((diff % 3600000) / 60000);
+                    tempoTexto = dias + 'd ' + horas + 'h ' + minutos + 'm juntos';
+                }
+
+                textoC += (i + 1) + '. @' + normalizarId(c.jid) + ' 💞 @' + normalizarId(c.conjuge) + ' — *' + tempoTexto + '*\n';
                 mencoes.push(c.jid, c.conjuge);
             });
+
             await responder(textoC, mencoes);
             break;
-        }
+        }        
         case 'rank':
         case 'ranking': {
             const sub = args[0]?.toLowerCase();
+
+            // 🔑 Rank de ativos (top 10 que mais mandam mensagem no grupo)
+            if (sub === 'ativos' || sub === 'mensagens' || sub === 'msg') {
+                if (!isGroup) return responder('❌ Só em grupos.');
+
+                const top = extras.getTopAtivos(from, 10);
+                if (!top || top.length === 0) {
+                    return responder('🏆 Ninguém mandou mensagem ainda neste grupo!');
+                }
+
+                let textoA = '🏆 *TOP 10 MAIS ATIVOS DO GRUPO*\n\n';
+                const mencoes = [];
+
+                top.forEach((item, i) => {
+                    const medalha = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1) + '.';
+                    const nomeExib = item.nome || ('@' + normalizarId(item.jid));
+                    textoA += medalha + ' *' + nomeExib + '* — ' + item.count + ' msgs\n';
+                    mencoes.push(item.jid);
+                });
+
+                return responder(textoA, mencoes);
+            }
 
             if (sub === 'jogos' || sub === 'games') {
                 let top = extras.getTopJogos(10);
@@ -1166,15 +2198,27 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             break;
         }
         case 'cockfight':
-        case 'cf': {
-            const aposta = parseInt(args[0]);
-            if (!aposta) return responder('❌ Use: */cockfight 100* (valor da aposta)');
-            const res = eco.cockfight(sender, aposta);
-            if (res.erro) return responder('❌ ' + res.erro);
-            if (res.vitoria) await responder('🐔 *VITÓRIA!* Seu galo venceu! Você ganhou *' + res.ganho + ' moedas*!');
-            else await responder('🐔 *DERROTA!* Seu galo perdeu... Você perdeu *' + res.perda + ' moedas*.');
-            break;
-        }
+   case 'cockfight':
+case 'cf': {
+    const aposta = parseInt(args[0]);
+    if (!aposta) return responder('❌ Use: */cockfight 100* (valor da aposta)');
+    const res = eco.cockfight(sender, aposta);
+    if (res.erro) return responder('❌ ' + res.erro);
+    if (res.vitoria) await responder('🐔 *VITÓRIA!* Seu galo venceu! Você ganhou *' + res.ganho + ' moedas*!');
+    else {
+        const frasesDerrota = [
+            '🐔 Seu galo lutou até a morte e perdeu! Você perdeu *' + res.perda + ' moedas* e sua galinha.',
+            '🐔 Seu galo ficou com medo e fugiu! Você perdeu *' + res.perda + ' moedas* e sua galinha.',
+            '🐔 Seu galo foi nocauteado! Você perdeu *' + res.perda + ' moedas* e sua galinha.',
+            '🐔 Seu galo desistiu no meio da luta! Você perdeu *' + res.perda + ' moedas* e sua galinha.',
+            '🐔 Seu galo apanhou feio e não resistiu! Você perdeu *' + res.perda + ' moedas* e sua galinha.',
+            '🐔 Seu galo correu pra longe! Você perdeu *' + res.perda + ' moedas* e sua galinha.'
+        ];
+        const frase = frasesDerrota[Math.floor(Math.random() * frasesDerrota.length)];
+        await responder(frase);
+    }
+    break;
+}
         case 'hr':
         case 'horse':
         case 'corrida':
@@ -1193,11 +2237,19 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
                 pista += '🎉 *SEU CAVALO VENCEU!* 🎉\n';
                 if (aposta > 0) pista += '💰 Você apostou *' + aposta + ' moedas* e ganhou *' + res.premio + ' moedas* (3x)!';
                 else pista += '🐎 Seu cavalo cruzou a linha primeiro!';
-            } else {
-                pista += '😞 *SEU CAVALO PERDEU!*\nO vencedor foi o Cavalo ' + res.cavaloVencedor + '.\n';
-                if (aposta > 0) pista += '💸 Você perdeu *' + res.perda + ' moedas*.';
-                else pista += '🐎 Tente de novo na próxima!';
-            }
+        } else {
+    const frasesCavalo = [
+        '😞 *SEU CAVALO PERDEU E FUGIU!*\nO vencedor foi o Cavalo ' + res.cavaloVencedor + '.\n',
+        '😞 *SEU CAVALO TROPEÇOU E CAIU!*\nO vencedor foi o Cavalo ' + res.cavaloVencedor + '.\n',
+        '😞 *SEU CAVALO DESISTIU DA CORRIDA!*\nO vencedor foi o Cavalo ' + res.cavaloVencedor + '.\n',
+        '😞 *SEU CAVALO FICOU COM MEDO E PAROU!*\nO vencedor foi o Cavalo ' + res.cavaloVencedor + '.\n',
+        '😞 *SEU CAVALO FOI ULTRAPASSADO!*\nO vencedor foi o Cavalo ' + res.cavaloVencedor + '.\n'
+    ];
+    const fraseCavalo = frasesCavalo[Math.floor(Math.random() * frasesCavalo.length)];
+    pista += fraseCavalo;
+    if (aposta > 0) pista += '💸 Você perdeu *' + res.perda + ' moedas* e seu cavalo.';
+    else pista += '🐎 Tente de novo na próxima!';
+}
             await responder(pista);
             break;
         }
@@ -1233,11 +2285,241 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             await responder(sortearFrase(FRASES_WORK, res.ganho) + '\n\n💰 Total na carteira: *' + eco.getCarteira(sender) + ' moedas*');
             break;
         }
-        case 'balance':
-        case 'saldo': {
+case 'give':
+case 'dar': {
+    const ctx = msg.message?.extendedTextMessage?.contextInfo || {};
+    const mencionados = ctx.mentionedJid || [];
+    const citado = ctx.participant || null;
+
+    let alvo = mencionados[0] || citado || null;
+    const valor = parseInt(args[args.length - 1]);
+
+    if (!alvo) {
+        const possivelNum = args.find(a => /^\d{10,15}$/.test(a.replace(/\D/g, '')));
+        if (possivelNum) alvo = possivelNum.replace(/\D/g, '') + '@s.whatsapp.net';
+    }
+
+    if (!alvo || !valor || valor <= 0) {
+        return responder('❌ Use: */give @pessoa 100*');
+    }
+
+    // 🔑 Registra o par LID ↔ PN do alvo
+    if (String(alvo).endsWith('@lid')) {
+        try {
+            const pn = await sock.signalRepository?.lidMapping?.getPNForLID?.(alvo);
+            if (pn) eco.registrarPar(alvo, pn);
+        } catch (e) {
+            console.log('[give] erro LID do alvo:', e.message);
+        }
+    }
+
+    const senderKey = eco.resolverChave(sender);
+    const alvoKey = eco.resolverChave(alvo);
+
+    if (senderKey === alvoKey) {
+        return responder('❌ Você não pode dar dinheiro pra si mesmo.');
+    }
+
+    const u = eco.getUser(senderKey);
+    if (u.carteira < valor) {
+        return responder('❌ Saldo insuficiente. Você tem *' + u.carteira + ' moedas*.');
+    }
+
+    u.carteira -= valor;
+    const alvoUser = eco.getUser(alvoKey);
+    alvoUser.carteira += valor;
+    eco.salvar();
+
+    console.log('[give] OK:', senderKey, '→', alvoKey, 'valor', valor);
+
+    // Para mencionar, tenta usar o PN se disponível
+    const mencaoJid = alvoKey + '@s.whatsapp.net';
+    await responder(
+        '✅ Você deu *' + valor + ' moedas* para @' + alvoKey + '!\n\n💰 Seu saldo: *' + u.carteira + ' moedas*',
+        [mencaoJid]
+    );
+    break;
+}
+        case 'ga': {
+            if (!args[0]) {
+                const acoes = [
+                    'Você ajudou um idoso a atravessar a rua.',
+                    'Você doou roupas usadas para uma instituição.',
+                    'Você plantou uma árvore no parque.',
+                    'Você deu comida para um morador de rua.',
+                    'Você ajudou uma criança a encontrar os pais.'
+                ];
+                return responder('💚 ' + acoes[Math.floor(Math.random() * acoes.length)]);
+            }
+            const valor = parseInt(args[0]);
+            if (!valor || valor <= 0) return responder('❌ Use: */ga 100* ou */ga* sozinho.');
+
             const u = eco.getUser(sender);
-            await responder('💰 *SEU SALDO*\n\n• Carteira: *' + u.carteira + ' moedas*\n• Banco: *' + u.banco + ' moedas*\n• Total: *' + (u.carteira + u.banco) + ' moedas*');
+
+            // 🔑 Se não tem saldo suficiente, pega empréstimo automático
+            let emprestimo = 0;
+            let juros = 0;
+            let msgEmprestimo = '';
+
+            if (u.carteira < valor) {
+                const falta = valor - u.carteira;
+                juros = Math.ceil(falta * 0.15); // 15% de juros
+                emprestimo = falta + juros;
+                u.carteira += emprestimo; // adiciona o empréstimo na carteira
+                u.banco -= emprestimo;    // fica devendo no banco (negativo)
+                msgEmprestimo = '\n\n🏦 *EMPRÉSTIMO AUTOMÁTICO!*\n' +
+                    'Você não tinha saldo suficiente, então o banco te emprestou *' + falta + ' moedas* com *15% de juros* (' + juros + ' moedas).\n' +
+                    '💸 Você agora deve *' + emprestimo + ' moedas* ao banco.';
+            }
+
+            u.carteira -= valor;
+
+            // Sorteia ação e consequência
+            const acoes = [
+                { acao: 'doou *' + valor + ' moedas* pro instituto do câncer', cons: 'isso ajudou na meta deles de comprar novas tecnologias!' },
+                { acao: 'deu *' + valor + ' moedas* pra um morador de rua', cons: 'ele conseguiu comprar comida e um cobertor pra noite fria.' },
+                { acao: 'doou *' + valor + ' moedas* pra uma creche', cons: 'as crianças ganharam brinquedos novos e material escolar!' },
+                { acao: 'contribuiu com *' + valor + ' moedas* pra um abrigo de animais', cons: 'os bichinhos ganharam ração e vacinas.' },
+                { acao: 'doou *' + valor + ' moedas* pra uma campanha de reflorestamento', cons: 'várias árvores foram plantadas graças a você!' },
+                { acao: 'ajudou um vizinho com *' + valor + ' moedas*', cons: 'ele conseguiu consertar o telhado antes da chuva.' },
+                { acao: 'doou *' + valor + ' moedas* pra um hospital', cons: 'equipamentos novos chegaram pra ala infantil.' },
+                { acao: 'apadrinhou uma criança com *' + valor + ' moedas*', cons: 'ela vai poder estudar com material completo esse ano.' },
+                { acao: 'deu *' + valor + ' moedas* pra uma família desabrigada', cons: 'eles conseguiram alugar um quarto por um mês.' },
+                { acao: 'doou *' + valor + ' moedas* pra um projeto de leitura', cons: 'livros novos chegaram na biblioteca da comunidade.' }
+            ];
+
+            const sorteada = acoes[Math.floor(Math.random() * acoes.length)];
+
+            // Karma: 30% de chance de receber um bônus de volta (metade do valor)
+            let bonus = 0;
+            let msgBonus = '';
+            if (Math.random() < 0.3) {
+                bonus = Math.floor(valor / 2);
+                u.carteira += bonus;
+                msgBonus = '\n\n✨ *KARMA:* Você recebeu *' + bonus + ' moedas* de volta como recompensa pela boa ação!';
+            }
+
+            eco.salvar();
+
+            await responder(
+                '💚 @' + normalizarId(sender) + ' ' + sorteada.acao + ' e ' + sorteada.cons + msgBonus + msgEmprestimo +
+                '\n\n💰 Saldo atual: *' + u.carteira + ' moedas*' +
+                (u.banco < 0 ? '\n🏦 Dívida no banco: *' + Math.abs(u.banco) + ' moedas*' : ''),
+                [sender]
+            );
             break;
+        }
+        case 'ba':
+        case 'bad':
+        case 'badaction': {
+            const cd = eco.checarCooldown(sender, 'ba');
+            if (!cd.ok) {
+                const tempo = (cd.min > 0 ? cd.min + 'm ' : '') + cd.seg + 's';
+                return responder('⏳ Você precisa esperar *' + tempo + '* pra fazer outra bad action. Vai com calma, hein!');
+            }
+
+                       const acoes = [
+                // Leves: 1h
+                { acao: 'pichou o muro da escola', chance: 0.7, horas: 1 },
+                { acao: 'colocou fogo num lixo', chance: 0.6, horas: 1 },
+
+                // Médios: 2h
+                { acao: 'dirigiu bêbado e bateu o carro', chance: 0.4, horas: 2 },
+                { acao: 'brigou na rua', chance: 0.5, horas: 2 },
+                { acao: 'aplicou um golpe no pix', chance: 0.5, horas: 2 },
+
+                // Graves: 3h
+                { acao: 'roubou uma loja de conveniência', chance: 0.5, horas: 3 },
+                { acao: 'falsificou documentos', chance: 0.6, horas: 3 },
+                { acao: 'invadiu uma casa', chance: 0.3, horas: 3 },
+                { acao: 'roubou o celular de alguém', chance: 0.4, horas: 3 },
+                { acao: 'xingou o policial', chance: 0.3, horas: 3 }
+            ];
+
+            const sorteada = acoes[Math.floor(Math.random() * acoes.length)];
+            const dado = Math.random();
+
+            // 🔑 Marca o cooldown ANTES de qualquer resultado
+            eco.setarCooldown(sender, 'ba');
+
+            if (dado < sorteada.chance) {
+                // 🔒 Foi pego
+                const prisao = eco.prender(sender, sorteada.acao, sorteada.horas, from);
+                const fianca = eco.valorFianca(sender, from);
+                return responder(
+                    '🚔 *VOCÊ SE DEU MAL!*\n\n' +
+                    'Você ' + sorteada.acao + ' e foi pego pela polícia!\n\n' +
+                    '⏳ *Tempo de prisão:* ' + sorteada.horas + 'h\n' +
+                    '📋 *Motivo:* ' + sorteada.acao + '\n' +
+                    '💰 *Fiança:* ' + fianca + ' moedas\n\n' +
+                    '💡 Peça pra alguém pagar sua fiança com */pagar @você* ou espere a sentença acabar.\n\n' +
+                    '⚠️ Enquanto estiver preso, você não pode usar nenhum comando!'
+                );
+            } else {
+                // 🎉 Se deu bem
+                const ganhos = [
+                    'Você ' + sorteada.acao + ' e conseguiu escapar! Mas ganhou *100 moedas* de um amigo que te ajudou a fugir.',
+                    'Você ' + sorteada.acao + ' e não foi pego! Aproveitou e ainda achou *150 moedas* no chão.',
+                    'Você ' + sorteada.acao + ' e saiu ileso! Um desconhecido te deu *200 moedas* de recompensa por "coragem".',
+                    'Você ' + sorteada.acao + ' e ninguém viu! Acabou ganhando *80 moedas* de um apostador que admirou sua ousadia.',
+                    'Você ' + sorteada.acao + ' e escapou por pouco! Ganhou *120 moedas* vendendo o que "achou".'
+                ];
+                const ganho = Math.floor(Math.random() * 200) + 50;
+                const u = eco.getUser(sender);
+                u.carteira += ganho;
+                eco.salvar();
+                const frase = ganhos[Math.floor(Math.random() * ganhos.length)];
+                return responder('😈 *VOCÊ SE DEU BEM!*\n\n' + frase + '\n\n💰 Saldo atual: *' + u.carteira + ' moedas*');
+            }
+        }
+        case 'pagar':
+        case 'fianca': {
+            const alvo = msg.message.extendedTextMessage?.contextInfo?.mentionedJid?.[0]
+                || msg.message.extendedTextMessage?.contextInfo?.participant;
+
+            if (!alvo) return responder('❌ Marque a pessoa ou responda a mensagem dela com */pagar*!\nEx: /pagar @pessoa');
+
+            const alvoKey = eco.resolverChave(alvo);
+            const senderKey = eco.resolverChave(sender);
+
+            if (alvoKey === senderKey) {
+                return responder('❌ Você não pode pagar sua própria fiança! Peça pra alguém.');
+            }
+
+            const prisao = eco.tempoRestantePreso(alvoKey, from);
+            if (!prisao) {
+                // 🔑 Pessoa não está presa — desconta do sender mesmo assim
+                const u = eco.getUser(senderKey);
+                if (u.carteira < 1000) return responder('❌ Você precisa de pelo menos *1000 moedas* na carteira pra tentar isso.');
+                u.carteira -= 1000;
+                eco.salvar();
+                const frases = [
+                    '😅 @' + normalizarId(alvoKey) + ' não está preso(a)... mas a prefeitura amou seu dinheiro! Você perdeu *1000 moedas* com a tentativa.',
+                    '🤡 @' + normalizarId(alvoKey) + ' não está preso(a)... mas você doou *1000 moedas* pra prefeitura mesmo assim. Parabéns pela boa ação!',
+                    '💸 @' + normalizarId(alvoKey) + ' tá solto(a) e você perdeu *1000 moedas* na tentativa. A prefeitura agradece.',
+                    '😂 @' + normalizarId(alvoKey) + ' não está preso(a)... mas o dinheiro já foi! *1000 moedas* a menos no seu saldo.'
+                ];
+                return responder(frases[Math.floor(Math.random() * frases.length)] + '\n\n💰 Seu saldo: *' + u.carteira + ' moedas*', [alvo]);
+            }
+
+            const fianca = eco.valorFianca(alvoKey);
+            const u = eco.getUser(senderKey);
+
+            if (u.carteira < fianca) {
+                return responder('❌ Você não tem saldo suficiente. A fiança de @' + normalizarId(alvoKey) + ' é *' + fianca + ' moedas*, e você tem apenas *' + u.carteira + ' moedas*.', [alvo]);
+            }
+
+            u.carteira -= fianca;
+            eco.soltar(alvoKey, from);
+
+            eco.salvar();
+
+            const frases = [
+                '💸 Você pagou *' + fianca + ' moedas* de fiança pra @' + normalizarId(alvoKey) + ' e ele(a) foi solto(a)!',
+                '🏦 Fiança paga! *' + fianca + ' moedas* e @' + normalizarId(alvoKey) + ' tá livre!',
+                '💵 @' + normalizarId(alvoKey) + ' foi solto(a) graças a você! Custou *' + fianca + ' moedas*.'
+            ];
+            return responder(frases[Math.floor(Math.random() * frases.length)] + '\n\n💰 Seu saldo: *' + u.carteira + ' moedas*', [alvo]);
         }
         case 'deposit':
         case 'depositar': {
@@ -1271,7 +2553,31 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             await responder(txt, top.map(t => t.jid));
             break;
         }
-    }
-}
+   
+        case 'balance':
+        case 'saldo': {
+            const chave = eco.resolverChave(sender);
+            const u = eco.getUser(chave);
+            console.log('[balance] sender =', sender, '→ chave =', chave);
 
+            let texto = '💰 *SEU SALDO*\n\n';
+            texto += '• Carteira: *' + u.carteira + ' moedas*\n';
+            texto += '• Banco: *' + u.banco + ' moedas*\n';
+            texto += '• Total: *' + (u.carteira + u.banco) + ' moedas*';
+
+            if (u.banco < 0) {
+                texto += '\n\n🏦 *DÍVIDA:* você deve *' + Math.abs(u.banco) + ' moedas* ao banco.';
+            }
+
+            const prisao = eco.tempoRestantePreso(chave, from);
+            if (prisao) {
+                const tempoTexto = (prisao.horas > 0 ? prisao.horas + 'h ' : '') + prisao.minutos + 'm ' + prisao.segundos + 's';
+                texto += '\n\n🚔 *PRESO NESTE GRUPO:* ' + tempoTexto + ' restantes\n📋 Motivo: ' + prisao.motivo;
+            }
+
+            await responder(texto);
+            break;
+        }
+   }   // ← fecha o switch (comando)
+}       // ← fecha a função processarMensagem
 module.exports = { processarMensagem };

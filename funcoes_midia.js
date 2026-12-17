@@ -1,3 +1,5 @@
+const StickEngineMod = require('@boruto_vk7/stickengine');
+const StickEngine = StickEngineMod.default || StickEngineMod;
 const fs = require('fs');
 const path = require('path');
 const yts = require('yt-search');
@@ -33,9 +35,9 @@ async function executarPlay(sock, from, msg, texto, responder) {
         if (!finalizou) {
             finalizou = true;
             if (fs.existsSync(arqFinal)) fs.unlinkSync(arqFinal);
-            responder('❌ Não encontrei a música ou a busca passou de 1 minuto.');
+            responder('❌ Não encontrei a música ou a busca passou de 3 minutos.');
         }
-    }, 60000);
+    }, 180000);
 
     try {
         const busca = await yts(texto);
@@ -46,9 +48,9 @@ async function executarPlay(sock, from, msg, texto, responder) {
         }
 
         const cookiesArg = fs.existsSync(COOKIES_PATH) ? `--cookies "${COOKIES_PATH}"` : '';
-        const cmd = `${YTDLP_BIN} ${cookiesArg} --no-playlist --ffmpeg-location "${__dirname}" -x --audio-format mp3 --audio-quality 5 -o "${baseArq}.%(ext)s" "${video.url}"`;
+        const cmd = `${YTDLP_BIN} ${cookiesArg} --ffmpeg-location /usr/bin/ffmpeg --no-playlist --socket-timeout 30 -x --audio-format mp3 --audio-quality 5 -o "${baseArq}.%(ext)s" "${video.url}"`;
 
-        exec(cmd, { timeout: 55000 }, async (err, stdout, stderr) => {
+        exec(cmd, { timeout: 170000 }, async (err, stdout, stderr) => {
             if (finalizou) { if (fs.existsSync(arqFinal)) fs.unlinkSync(arqFinal); return; }
             finalizou = true; clearTimeout(timerLimite);
 
@@ -77,30 +79,72 @@ async function executarPlay(sock, from, msg, texto, responder) {
 async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder) {
     let videoCortado = null;
     try {
-        try {
-            const temAudio = execSync(`${FFPROBE_BIN} -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "${inputPath}"`, { timeout: 15000 }).toString().trim();
-            if (!temAudio.includes('audio')) return responder('❌ Esse vídeo não tem áudio. Envie um vídeo COM som.');
-        } catch (e) {
-            return responder('❌ Não consegui analisar o vídeo.');
+        // 0. Se for GIF, não corta com -c copy; deixa o StickEngine lidar direto
+        const isGif = inputPath.toLowerCase().endsWith('.gif');
+        if (isGif) {
+            await responder('🎬 Criando figurinha...');
+            try {
+                const gifBuffer = fs.readFileSync(inputPath);
+             const result = await StickEngine.create(gifBuffer, {
+    fit: 'cover',
+    cropBorders: false
+});
+                await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
+            } catch (e) {
+                console.log('[sticker] erro stickengine gif:', e.message);
+                await responder('❌ Falha ao criar figurinha.');
+            }
+            return;
         }
 
-        await responder('🎬🔊 Criando figurinha com som...');
+             // 1. Detectar se o vídeo tem áudio
+        let temAudio = false;
+        try {
+            const saida = execSync(
+                `${FFPROBE_BIN} -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "${inputPath}"`,
+                { timeout: 15000 }
+            ).toString().trim();
+            temAudio = saida.includes('audio');
+            console.log('[sticker] temAudio =', temAudio, '| saida =', JSON.stringify(saida));
+        } catch (e) {
+            console.log('[sticker] ffprobe falhou:', e.message);
+            temAudio = false;
+        }
 
+        // 2. Cortar o vídeo (6 segundos)
         videoCortado = path.join(__dirname, 'corte_' + Date.now() + '.mp4');
-        execSync(`${FFMPEG_BIN} -y -i "${inputPath}" -t 6 -c copy "${videoCortado}"`, { timeout: 30000 });
+        execSync(`${FFMPEG_BIN} -y -i "${inputPath}" -t 10 -c copy "${videoCortado}"`, { timeout: 30000 });
 
-        const { sendSoundSticker } = await import('wa-sound-sticker');
-        await sendSoundSticker(sock, from, {
-            filePath: videoCortado,
-            useVideoAudio: true,
-            fit: 'cover',
-            packName: 'WolfieBot',
-            publisher: 'WolfieBot',
-            emojis: ['🔊']
-        });
-
+        if (temAudio) {
+            // 3A. COM áudio: usar wa-sound-sticker
+            await responder('🎬🔊 Criando figurinha com som...');
+            const { sendSoundSticker } = await import('wa-sound-sticker');
+       await sendSoundSticker(sock, from, {
+    filePath: videoCortado,
+    useVideoAudio: true,
+    fit: 'natural',
+    packName: 'WolfieBot',
+    publisher: 'WolfieBot',
+    emojis: ['🔊'],
+    duration: 10        // ← adicione
+});
+        } else {
+            // 3B. SEM áudio: usar StickEngine
+            await responder('🎬 Criando figurinha...');
+            try {
+                const videoBuffer = fs.readFileSync(videoCortado);
+                const result = await StickEngine.create(videoBuffer, {
+    fit: 'cover',
+    cropBorders: false
+});
+                await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
+            } catch (e) {
+                console.log('[sticker] erro stickengine vídeo:', e.message);
+                await responder('❌ Falha ao criar figurinha.');
+            }
+        }
     } catch (err) {
-        console.error('ERRO FIGURINHA SOM:', err);
+        console.error('ERRO FIGURINHA:', err);
         await responder('❌ Falha: ' + (err.message || err));
     } finally {
         if (videoCortado && fs.existsSync(videoCortado)) { try { fs.unlinkSync(videoCortado); } catch {} }
@@ -137,20 +181,16 @@ async function executarSticker(sock, from, msg, texto, responder) {
     try {
         const buffer = await downloadMediaMessage(targetMsg, 'buffer', {});
         if (isImage) {
-            const inp = path.join(__dirname, 'img_' + Date.now() + '.jpg');
-            const out = path.join(__dirname, 'stk_' + Date.now() + '.webp');
-            fs.writeFileSync(inp, buffer);
-            const cmdImg = `${FFMPEG_BIN} -y -i "${inp}" -vf "scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000" "${out}"`;
-            exec(cmdImg, async (err) => {
-                if (fs.existsSync(inp)) fs.unlinkSync(inp);
-                if (err || !fs.existsSync(out)) return responder('❌ Erro ao criar figurinha da foto.');
-                try {
-                    await sock.sendMessage(from, { sticker: fs.readFileSync(out) }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
-                } catch (e) {
-                    console.log('[sticker] upload falhou:', e.message);
-                    await responder('❌ Falha ao enviar a figurinha.');
-                } finally { if (fs.existsSync(out)) fs.unlinkSync(out); }
-            });
+            try {
+               const result = await StickEngine.create(buffer, {
+    fit: 'cover',
+    cropBorders: false
+});
+                await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
+            } catch (e) {
+                console.log('[sticker] erro stickengine:', e.message);
+                await responder('❌ Erro ao criar figurinha da foto.');
+            }
         } else if (isVideo) {
             const inpVid = path.join(__dirname, 'vid_' + Date.now() + '.mp4');
             fs.writeFileSync(inpVid, buffer);

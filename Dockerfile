@@ -11,7 +11,7 @@ RUN echo "Cache bust: $CACHEBUST"
 
 WORKDIR /app
 COPY package*.json ./
-RUN npm install --production
+RUN npm install
 COPY . .
 EXPOSE 7860
 ENV PORT=7860

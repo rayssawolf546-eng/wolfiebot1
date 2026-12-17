@@ -582,7 +582,7 @@ if (comando === 'set') {
     texto: '/perfil ➔ Ver seu perfil\n/niver DD/MM ➔ Registrar aniversário\n/genero masculino|feminino ➔ Definir gênero\n/casar @pessoa | /acc | /rec\n/trair @pessoa ➔ Trai e divorcia na hora\n/divorcio ➔ Divorciar\n/casais ➔ Casais do grupo'
 },
                 economia: { titulo: '💰 𝐄𝐂𝐎𝐍𝐎𝐌𝐈𝐀', texto: '/buy [item] ➔ Comprar item\n/work ➔ Trabalhar (10m cooldown)\n/slut ➔ Ganhar dinheiro fácil (8m cooldown)\n/crime ➔ Cometer crime (15m cooldown)\n/rob @pessoa ➔ Roubar alguém (20m cooldown)\n/cockfight [aposta] ➔ Briga de galo (5m cooldown)\n/hr [aposta] ➔ Corrida de cavalo (5m cooldown)\n/balance | /deposit | /withdraw\n/give @pessoa <valor> ➔ Dar dinheiro\n/ga [valor] ➔ Boa ação (com consequências)\n/ba ➔ Bad action (chance de ser preso)\n/pagar @pessoa ➔ Paga a fiança de alguém preso\n/leaderboard ➔ Top 10 mais ricos\n/sp <item> <preço> ➔ Mudar preço (ADM)' },
-                admin: { titulo: '🛡️ 𝐀𝐃𝐌𝐈𝐍𝐈𝐒𝐓𝐑𝐀ÇÃ𝐎', texto: '/add [número]\n/ban @pessoa | /bl @pessoa | /unbl [num]\n/mute @pessoa | /desmutar @pessoa\n/apagar [qtd] (responda alguém)\n/clean ➔ Limpa o chat (só pra você)\n/admins | /adm | /promover | /rebaixar\n/abrir | /fechar\n/autofechar HH:MM | /autoabrir HH:MM\n/agendar HH:MM [mensagem]' }
+                admin: { titulo: '🛡️ 𝐀𝐃𝐌𝐈𝐍𝐈𝐒𝐓𝐑𝐀ÇÃ𝐎', texto: '/add [número]\n/ban @pessoa | /bl @pessoa | /unbl [num]\n/mute @pessoa | /desmutar @pessoa\n/apagar [qtd] (responda alguém)\n/clean ➔ Limpa o chat (só pra você)\n/admins | /adm | /promover | /rebaixar\n/abrir | /fechar\n/autofechar HH:MM | /autofechar off\n/autoabrir HH:MM | /autoabrir off\n/agendar HH:MM [mensagem] | /agendar off' }
             };
 
             const sub = args[0]?.toLowerCase();
@@ -1816,36 +1816,96 @@ case 'somenteadm': {
         }
         case 'autofechar': {
             if (!isGroup || !isAdmin) return responder(MSG_SEM_ADMIN);
+            const chave = 'autofechar:' + from;
+
+            if (texto === 'off') {
+                const task = tarefasAgendadas.get(chave);
+                if (!task) return responder('ℹ️ Não há fechamento automático agendado neste grupo.');
+                task.stop();
+                tarefasAgendadas.delete(chave);
+                return responder('🔓 *Fechamento automático DESLIGADO!*');
+            }
+
             const [hh, mm] = texto.split(':');
-            if (!hh || !mm) return responder('❌ Use: /autofechar 23:00');
-            cron.schedule(parseInt(mm) + ' ' + parseInt(hh) + ' * * *', async () => {
+            if (!hh || !mm) return responder('❌ Use: /autofechar 23:00 ou /autofechar off');
+
+            // Se já existia um, cancela antes de criar outro
+            const antiga = tarefasAgendadas.get(chave);
+            if (antiga) antiga.stop();
+
+            const task = cron.schedule(parseInt(mm) + ' ' + parseInt(hh) + ' * * *', async () => {
                 await sock.groupSettingUpdate(from, 'announcement');
                 await sock.sendMessage(from, { text: '🔒 Fechamento automático diário!' });
             }, { timezone: 'America/Sao_Paulo' });
-            await responder('✅ Fechará todo dia às ' + hh + ':' + mm + '!');
+
+            tarefasAgendadas.set(chave, task);
+            await responder('✅ Fechará todo dia às ' + hh + ':' + mm + '! Use */autofechar off* para desligar.');
             break;
         }
         case 'autoabrir': {
             if (!isGroup || !isAdmin) return responder(MSG_SEM_ADMIN);
+            const chave = 'autoabrir:' + from;
+
+            if (texto === 'off') {
+                const task = tarefasAgendadas.get(chave);
+                if (!task) return responder('ℹ️ Não há abertura automática agendada neste grupo.');
+                task.stop();
+                tarefasAgendadas.delete(chave);
+                return responder('🔒 *Abertura automática DESLIGADA!*');
+            }
+
             const [hh, mm] = texto.split(':');
-            if (!hh || !mm) return responder('❌ Use: /autoabrir 07:00');
-            cron.schedule(parseInt(mm) + ' ' + parseInt(hh) + ' * * *', async () => {
+            if (!hh || !mm) return responder('❌ Use: /autoabrir 07:00 ou /autoabrir off');
+
+            const antiga = tarefasAgendadas.get(chave);
+            if (antiga) antiga.stop();
+
+            const task = cron.schedule(parseInt(mm) + ' ' + parseInt(hh) + ' * * *', async () => {
                 await sock.groupSettingUpdate(from, 'not_announcement');
                 await sock.sendMessage(from, { text: '🔓 Abertura automática diária!' });
             }, { timezone: 'America/Sao_Paulo' });
-            await responder('✅ Abrirá todo dia às ' + hh + ':' + mm + '!');
+
+            tarefasAgendadas.set(chave, task);
+            await responder('✅ Abrirá todo dia às ' + hh + ':' + mm + '! Use */autoabrir off* para desligar.');
             break;
         }
         case 'agendar': {
             if (isGroup && !isAdmin) return responder(MSG_SEM_ADMIN);
+            const chave = 'agendar:' + from;
+
+            if (texto === 'off') {
+                const task = tarefasAgendadas.get(chave);
+                if (!task) return responder('ℹ️ Não há mensagem agendada neste chat.');
+                task.stop();
+                tarefasAgendadas.delete(chave);
+                return responder('🔕 *Mensagem agendada DESLIGADA!*');
+            }
+
+            if (texto === 'on') {
+                const task = tarefasAgendadas.get(chave);
+                if (task && task._msg) {
+                    return responder('✅ A mensagem agendada continua ativa:\n\n' + task._msg);
+                }
+                return responder('❌ Não há mensagem agendada. Use */agendar HH:MM mensagem* para criar.');
+            }
+
             const horario = args.shift();
             const msgAgendada = args.join(' ');
-            if (!horario || !horario.includes(':') || !msgAgendada) return responder('❌ Use: /agendar 12:00 Mensagem');
+            if (!horario || !horario.includes(':') || !msgAgendada) {
+                return responder('❌ Use: /agendar 12:00 Mensagem ou /agendar off');
+            }
+
             const [hh, mm] = horario.split(':');
-            cron.schedule(parseInt(mm) + ' ' + parseInt(hh) + ' * * *', async () => {
+            const antiga = tarefasAgendadas.get(chave);
+            if (antiga) antiga.stop();
+
+            const task = cron.schedule(parseInt(mm) + ' ' + parseInt(hh) + ' * * *', async () => {
                 await sock.sendMessage(from, { text: '⏰ MENSAGEM PROGRAMADA:\n\n' + msgAgendada });
             }, { timezone: 'America/Sao_Paulo' });
-            await responder('✅ Agendado para todo dia às ' + hh + ':' + mm + '!');
+
+            task._msg = msgAgendada; // guarda a mensagem para o /agendar on
+            tarefasAgendadas.set(chave, task);
+            await responder('✅ Agendado para todo dia às ' + hh + ':' + mm + '! Use */agendar off* para desligar.');
             break;
         }
         case 'sp':

@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const Akinator = require('silent-akinator-pro');
+const { AkinatorClient, Languages, Answers, Themes } = require('akinator-client');
 
 const ARQ_EXTRAS = path.join(__dirname, 'dados_extras.json');
 
@@ -52,7 +52,7 @@ function gerarFraseRank(jid, tipo) {
 
 function getPerfil(jid) {
     if (!dados.perfis[jid]) {
-        dados.perfis[jid] = { niver: null, casadoCom: null, criadoEm: Date.now(), pontosJogos: 0 };
+        dados.perfis[jid] = { niver: null, casadoCom: null, criadoEm: Date.now(), pontosJogos: 0, genero: null };
         salvar();
     }
     if (typeof dados.perfis[jid].pontosJogos !== 'number') dados.perfis[jid].pontosJogos = 0;
@@ -100,6 +100,9 @@ function aceitarCasamento(jid) {
     dados.casamentos[jid] = prop.de;
     getPerfil(prop.de).casadoCom = jid;
     getPerfil(jid).casadoCom = prop.de;
+    if (!dados.casamentosDesde) dados.casamentosDesde = {};
+    dados.casamentosDesde[prop.de] = Date.now();
+    dados.casamentosDesde[jid] = Date.now();
     delete dados.propostas[jid];
     salvar();
     return { ok: true, conjuge: prop.de };
@@ -208,7 +211,95 @@ async function responderAkinator(chatId, resposta, responder) {
 function pararAkinator(chatId) {
     return partidasAkinator.delete(chatId);
 }
+function getCasamentoDesde(jid) {
+    return dados.casamentosDesde?.[jid] || null;
+}
+function divorciar(jid) {
+    const conjuge = dados.casamentos?.[jid];
+    if (!conjuge) return { erro: 'Você não é casado(a).' };
+    delete dados.casamentos[jid];
+    delete dados.casamentos[conjuge];
+    if (dados.perfis?.[jid]) dados.perfis[jid].casadoCom = null;
+    if (dados.perfis?.[conjuge]) dados.perfis[conjuge].casadoCom = null;
+    if (dados.casamentosDesde) {
+        delete dados.casamentosDesde[jid];
+        delete dados.casamentosDesde[conjuge];
+    }
+    salvar();
+    return { ok: true, ex: conjuge };
+}
+function removerCasal(jid) {
+    const chave = String(jid).split('@')[0].split(':')[0];
+    let removeu = false;
 
+    // Limpa dados.casamentos (ambos os lados)
+    for (const [id, conjuge] of Object.entries(dados.casamentos || {})) {
+        const idLimpo = String(id).split('@')[0].split(':')[0];
+        const conjLimpo = String(conjuge || '').split('@')[0].split(':')[0];
+
+        if (idLimpo === chave || conjLimpo === chave) {
+            delete dados.casamentos[id];
+            delete dados.casamentos[conjuge];
+            removeu = true;
+        }
+    }
+
+    // Limpa dados.casamentosDesde (ambos os lados)
+    if (dados.casamentosDesde) {
+        for (const id of Object.keys(dados.casamentosDesde)) {
+            const idLimpo = String(id).split('@')[0].split(':')[0];
+            if (idLimpo === chave) {
+                delete dados.casamentosDesde[id];
+            }
+        }
+        // Também limpa chaves de cônjuges que ficaram soltas
+        for (const [id, perfil] of Object.entries(dados.perfis || {})) {
+            if (!perfil) continue;
+            const idLimpo = String(id).split('@')[0].split(':')[0];
+            const conjLimpo = String(perfil.casadoCom || '').split('@')[0].split(':')[0];
+            if (idLimpo === chave || conjLimpo === chave) {
+                delete dados.casamentosDesde[id];
+            }
+        }
+    }
+
+    // Limpa dados.perfis (casadoCom)
+    for (const [id, perfil] of Object.entries(dados.perfis || {})) {
+        if (!perfil) continue;
+        const idLimpo = String(id).split('@')[0].split(':')[0];
+        const conjLimpo = String(perfil.casadoCom || '').split('@')[0].split(':')[0];
+
+        if (idLimpo === chave || conjLimpo === chave) {
+            perfil.casadoCom = null;
+            perfil.casadoDesde = null;
+        }
+    }
+
+    salvar();
+    return removeu;
+}
+// 🔑 Contador de mensagens por grupo
+function contarMensagem(chatId, jid, nome) {
+    if (!dados.contagemMsgs) dados.contagemMsgs = {};
+    if (!dados.contagemMsgs[chatId]) dados.contagemMsgs[chatId] = {};
+    if (!dados.contagemMsgs[chatId][jid]) {
+        dados.contagemMsgs[chatId][jid] = { count: 0, nome: nome || '' };
+    }
+    dados.contagemMsgs[chatId][jid].count++;
+    if (nome) dados.contagemMsgs[chatId][jid].nome = nome;
+    salvar();
+}
+
+function getTopAtivos(chatId, limite = 10) {
+    if (!dados.contagemMsgs || !dados.contagemMsgs[chatId]) return [];
+    const lista = Object.entries(dados.contagemMsgs[chatId]).map(([jid, info]) => ({
+        jid,
+        count: info.count,
+        nome: info.nome || ''
+    }));
+    lista.sort((a, b) => b.count - a.count);
+    return lista.slice(0, limite);
+}
 module.exports = {
     RANKS,
     gerarFraseRank,
@@ -225,5 +316,11 @@ module.exports = {
     verificarAniversarios,
     iniciarAkinator,
     responderAkinator,
-    pararAkinator
+    pararAkinator,
+    getCasamentoDesde,
+    divorciar,
+    removerCasal,
+    contarMensagem,
+    getTopAtivos,
+    salvar
 };

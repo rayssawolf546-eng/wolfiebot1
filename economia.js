@@ -3,22 +3,51 @@ const path = require('path');
 
 const ARQ_ECO = path.join(__dirname, 'dados_economia.json');
 
+// 🔑 Normaliza JID: remove sufixo @s.whatsapp.net, @lid, :device
+function normalizarJid(jid) {
+    if (!jid) return '';
+    return String(jid).split('@')[0].split(':')[0];
+}
+
 let dados = {
     usuarios: {},
     mercado: {}
 };
 
-if (fs.existsSync(ARQ_ECO)) {
-    try { dados = JSON.parse(fs.readFileSync(ARQ_ECO, 'utf8')); } catch {}
-}
-
-if (!dados.usuarios) dados.usuarios = {};
-if (!dados.mercado) dados.mercado = {};
-
 function salvar() {
     try { fs.writeFileSync(ARQ_ECO, JSON.stringify(dados, null, 2)); } catch {}
 }
 
+// 🔑 Mapeamento persistente LID ↔ PN
+// Chave canônica = número de telefone (PN) quando conhecido, senão o LID
+let mapaJid = {};  // { "lid@lid": "5517999999999", "5517999999999": "5517999999999" }
+
+const ARQ_MAPA = path.join(__dirname, 'dados_mapa_jid.json');
+if (fs.existsSync(ARQ_MAPA)) {
+    try { mapaJid = JSON.parse(fs.readFileSync(ARQ_MAPA, 'utf8')); } catch {}
+}
+
+function salvarMapa() {
+    try { fs.writeFileSync(ARQ_MAPA, JSON.stringify(mapaJid, null, 2)); } catch {}
+}
+
+// Registra um par LID ↔ PN (chame sempre que descobrir)
+function registrarPar(lid, pn) {
+    if (!lid || !pn) return;
+    const lidKey = normalizarJid(lid);
+    const pnKey = normalizarJid(pn);
+    if (!lidKey || !pnKey) return;
+    mapaJid[lidKey] = pnKey;
+    mapaJid[pnKey] = pnKey;
+    salvarMapa();
+}
+
+// Resolve qualquer JID para a chave canônica (PN se conhecido, senão o próprio)
+function resolverChave(jid) {
+    const k = normalizarJid(jid);
+    if (!k) return '';
+    return mapaJid[k] || k;
+}
 // 🔑 Cooldown individual por comando (em milissegundos)
 const COOLDOWNS = {
     work: 10 * 60 * 1000,      // 10 minutos
@@ -26,12 +55,15 @@ const COOLDOWNS = {
     slut: 8 * 60 * 1000,       // 8 minutos
     rob: 20 * 60 * 1000,       // 20 minutos
     cockfight: 5 * 60 * 1000,  // 5 minutos
-    hr: 5 * 60 * 1000          // 5 minutos
+    hr: 5 * 60 * 1000,         // 5 minutos
+    ba: 30 * 60 * 1000,        // 30 minutos 
+    ga: 15 * 60 * 1000         // 15 minutos
 };
 
 function getUser(jid) {
-    if (!dados.usuarios[jid]) {
-        dados.usuarios[jid] = {
+    const chave = resolverChave(jid);   // 👈 AQUI, resolverChave em vez de normalizarJid
+    if (!dados.usuarios[chave]) {
+        dados.usuarios[chave] = {
             carteira: 0,
             banco: 0,
             itens: {},
@@ -43,7 +75,7 @@ function getUser(jid) {
         };
         salvar();
     }
-    const u = dados.usuarios[jid];
+    const u = dados.usuarios[chave];
     if (!u.itens) u.itens = {};
     if (!u.cooldowns) u.cooldowns = {};
     return u;
@@ -149,7 +181,7 @@ function slut(jid) {
     const risco = Math.random() < 0.25;
     if (risco) {
         const multa = Math.floor(Math.random() * 200) + 50;
-        u.carteira = Math.max(0, u.carteira - multa);
+        u.carteira -= multa;
         setarCooldown(jid, 'slut');
         salvar();
         return { ok: true, ganho: 0, multa, risco: true };
@@ -169,7 +201,7 @@ function crime(jid) {
     const sucesso = Math.random() < 0.5;
     if (!sucesso) {
         const multa = Math.floor(Math.random() * 500) + 100;
-        u.carteira = Math.max(0, u.carteira - multa);
+        u.carteira -= multa;
         setarCooldown(jid, 'crime');
         salvar();
         return { ok: true, sucesso: false, multa };
@@ -194,7 +226,7 @@ function roubar(ladraoJid, vitimaJid) {
     const sucesso = Math.random() < 0.6;
     if (!sucesso) {
         const multa = Math.floor(Math.random() * 200) + 50;
-        ladrao.carteira = Math.max(0, ladrao.carteira - multa);
+ladrao.carteira -= multa;
         setarCooldown(ladraoJid, 'rob');
         salvar();
         return { ok: true, sucesso: false, multa };
@@ -208,12 +240,15 @@ function roubar(ladraoJid, vitimaJid) {
 }
 
 function cockfight(jid, aposta) {
+    const u = getUser(jid);
+    if (!u.itens || !u.itens.chicken || u.itens.chicken <= 0) {
+        return { erro: 'Você não tem uma galinha! Compre uma com */buy chicken*.' };
+    }
     if (aposta <= 0) return { erro: 'A aposta precisa ser maior que zero.' };
     const cd = checarCooldown(jid, 'cockfight');
     if (!cd.ok) {
         return { erro: '⏳ Calma! Espera ' + cd.min + 'm ' + cd.seg + 's pra brigar de galo de novo.' };
     }
-    const u = getUser(jid);
     if (u.carteira < aposta) return { erro: 'Você não tem saldo suficiente na carteira.' };
     const vitoria = Math.random() < 0.5;
     setarCooldown(jid, 'cockfight');
@@ -223,8 +258,9 @@ function cockfight(jid, aposta) {
         return { ok: true, vitoria: true, ganho: aposta };
     }
     u.carteira -= aposta;
+    u.itens.chicken -= 1;
     salvar();
-    return { ok: true, vitoria: false, perda: aposta };
+    return { ok: true, vitoria: false, perda: aposta, galinhaFugiu: true };
 }
 
 function corridaCavalo(jid, aposta = 0) {
@@ -255,20 +291,86 @@ function corridaCavalo(jid, aposta = 0) {
         return { ok: true, venceu: true, cavaloVencedor, premio, aposta };
     } else {
         if (aposta > 0) u.carteira -= aposta;
+        u.itens.horse -= 1;
         salvar();
-        return { ok: true, venceu: false, cavaloVencedor, perda: aposta, aposta };
+        return { ok: true, venceu: false, cavaloVencedor, perda: aposta, aposta, cavaloFugiu: true };
     }
 }
 
 function getTop(limite = 10) {
     const lista = [];
-    for (const [jid, u] of Object.entries(dados.usuarios)) {
+    for (const [chave, u] of Object.entries(dados.usuarios)) {
         const total = u.carteira + u.banco;
-        if (total > 0) lista.push({ jid, total, carteira: u.carteira, banco: u.banco });
+        if (total > 0) lista.push({ jid: chave, total, carteira: u.carteira, banco: u.banco });
     }
     lista.sort((a, b) => b.total - a.total);
     return lista.slice(0, limite);
 }
+// 🔒 Sistema de prisão por chat (grupo)
+function prender(jid, motivo, horas = 3, chatId = null) {
+    const chave = resolverChave(jid);
+    const u = getUser(chave);
+    if (!u.prisoes) u.prisoes = {};
+    const agora = Date.now();
+    const fim = agora + (horas * 60 * 60 * 1000);
+    const id = chatId || 'global';
+    u.prisoes[id] = { motivo, inicio: agora, fim };
+    salvar();
+    return u.prisoes[id];
+}
+
+function estaPreso(jid, chatId = null) {
+    const chave = resolverChave(jid);
+    const u = getUser(chave);
+    if (!u.prisoes) return null;
+
+    const id = chatId || 'global';
+    const p = u.prisoes[id];
+    if (!p) return null;
+
+    if (Date.now() >= p.fim) {
+        delete u.prisoes[id];
+        salvar();
+        return null;
+    }
+    return p;
+}
+
+function soltar(jid, chatId = null) {
+    const chave = resolverChave(jid);
+    const u = getUser(chave);
+    if (!u.prisoes) return false;
+
+    const id = chatId || 'global';
+    const era = !!u.prisoes[id];
+    delete u.prisoes[id];
+    salvar();
+    return era;
+}
+
+function tempoRestantePreso(jid, chatId = null) {
+    const p = estaPreso(jid, chatId);
+    if (!p) return null;
+
+    const restante = p.fim - Date.now();
+    const horas = Math.floor(restante / 3600000);
+    const minutos = Math.floor((restante % 3600000) / 60000);
+    const segundos = Math.floor((restante % 60000) / 1000);
+    return { restante, horas, minutos, segundos, motivo: p.motivo };
+}
+
+function valorFianca(jid, chatId = null) {
+    const chave = resolverChave(jid);
+    const tempo = tempoRestantePreso(chave, chatId);
+    if (!tempo) return 0;
+
+    const base = 5000;
+    const max = 12000;
+    const proporcao = Math.min(1, tempo.restante / (3 * 3600000));
+    const valor = Math.floor(base + (max - base) * proporcao);
+    return Math.min(valor, max);
+    }
+
 
 module.exports = {
     getUser,
@@ -290,5 +392,13 @@ module.exports = {
     salvar,
     checarCooldown,
     setarCooldown,
-    COOLDOWNS
+    COOLDOWNS,
+    normalizarJid,
+    resolverChave,
+    registrarPar,
+    prender,
+    estaPreso,
+    soltar,
+    tempoRestantePreso,
+    valorFianca
 };

@@ -1,0 +1,14 @@
+[phases.setup]
+nixPkgs = ["ffmpeg", "python3"]
+
+[phases.install]
+cmds = ["npm install"]
+
+[phases.build]
+cmds = [
+  "pip3 install --break-system-packages -U 'yt-dlp[default,curl-cffi]'",
+  "yt-dlp --update-to nightly@latest || true"
+]
+
+[start]
+cmd = "node index.js"

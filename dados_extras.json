@@ -1,0 +1,47 @@
+{
+  "perfis": {
+    "28686405373976@lid": {
+      "niver": null,
+      "casadoCom": null,
+      "criadoEm": 1797259162915,
+      "pontosJogos": 0
+    },
+    "246793367486684@lid": {
+      "niver": null,
+      "casadoCom": "201365817172181@lid",
+      "criadoEm": 1797259415698,
+      "pontosJogos": 0
+    },
+    "201365817172181@lid": {
+      "niver": null,
+      "casadoCom": "246793367486684@lid",
+      "criadoEm": 1797259415698,
+      "pontosJogos": 0
+    },
+    "224253244915734@lid": {
+      "niver": null,
+      "casadoCom": "225864411291857@lid",
+      "criadoEm": 1797259441411,
+      "pontosJogos": 0
+    },
+    "225864411291857@lid": {
+      "niver": null,
+      "casadoCom": "224253244915734@lid",
+      "criadoEm": 1797259441412,
+      "pontosJogos": 0
+    },
+    "218425376911505@lid": {
+      "niver": null,
+      "casadoCom": null,
+      "criadoEm": 1797268399424,
+      "pontosJogos": 0
+    }
+  },
+  "casamentos": {
+    "246793367486684@lid": "201365817172181@lid",
+    "201365817172181@lid": "246793367486684@lid",
+    "224253244915734@lid": "225864411291857@lid",
+    "225864411291857@lid": "224253244915734@lid"
+  },
+  "propostas": {}
+}

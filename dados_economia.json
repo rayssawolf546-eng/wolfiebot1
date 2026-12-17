@@ -1,0 +1,25 @@
+{
+  "usuarios": {
+    "28686405373976@lid": {
+      "carteira": 932,
+      "banco": 0,
+      "itens": {
+        "chicken": 1
+      },
+      "ultimoTrabalho": 1797272305069,
+      "ultimoCrime": 0,
+      "ultimoSlut": 1797280059857,
+      "ultimoRob": 0
+    },
+    "219481905328156@lid": {
+      "carteira": 0,
+      "banco": 0,
+      "itens": {},
+      "ultimoTrabalho": 0,
+      "ultimoCrime": 0,
+      "ultimoSlut": 0,
+      "ultimoRob": 0
+    }
+  },
+  "mercado": {}
+}

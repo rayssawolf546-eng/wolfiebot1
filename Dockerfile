@@ -15,6 +15,10 @@ COPY package*.json ./
 # 🔑 Instala tudo do package.json
 RUN npm install --no-audit --no-fund
 
+# 🔑 Força silent-akinator-pro com verificação
+RUN npm install silent-akinator-pro@4.0.3 --no-audit --no-fund \
+    && node -e "require('silent-akinator-pro'); console.log('✅ silent-akinator-pro OK')"
+
 # 🔑 Força imgsearch-api com verificação
 RUN npm install imgsearch-api --no-audit --no-fund \
     && node -e "require('imgsearch-api'); console.log('✅ imgsearch-api OK')"

@@ -1363,7 +1363,14 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
         }
         case 'ttp': {
             const textoOriginal = args.join(' ').trim();
-            if (!textoOriginal) return responder('❌ Use: */ttp <texto>*\nEx: /ttp eu amo morango verde #ff0000 double struck');
+            if (!textoOriginal) {
+                return responder(
+                    '❌ Use: */ttp <texto>!<cor>!<fonte>*\n' +
+                    'Ex: /ttp eu amo morango!verde!sans bold\n' +
+                    'Ex: /ttp oi!#ff0000!double struck\n' +
+                    'Ex: /ttp só texto'
+                );
+            }
 
             await responder('🎨 Criando figurinha de texto...');
 

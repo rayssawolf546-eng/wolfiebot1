@@ -532,7 +532,7 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
                 ia: { titulo: '🐺 𝐈𝐍𝐓𝐄𝐋𝐈𝐆Ê𝐍𝐂𝐈𝐀 𝐀𝐑𝐓𝐈𝐅𝐈𝐂𝐈𝐀𝐋', texto: '/wolfieon ➔ Liga o Wolfie IA\n/wolfieoff ➔ Desliga SÓ a IA (bot continua)\n/set perso [texto] ➔ Define personalidade\n/clean perso ➔ Reseta personalidade\n/poly on|off ➔ Modo PolyBuzz (roleplay)\n/filtro on|off ➔ Filtro de palavrões' },
                 adulto: { titulo: '🔥 𝐌𝐎𝐃𝐎 +𝟏𝟖 (🔒 só ADM)', texto: '/18 ➔ Liga/desliga o modo adulto\n/help18 ➔ Lista os comandos adultos' },
                 config: { titulo: '⚙️ 𝐂𝐎𝐍𝐓𝐑𝐎𝐋𝐄 𝐏𝐎𝐑 𝐂𝐇𝐀𝐓', texto: '/status ➔ Ver status deste chat\n/boton | /botoff\n/jogoson | /jogosoff\n/brincadeirason | /brincadeirasoff\n/boasvindas on [msg] | off\n/saida on [msg] | off\n/antiapagaron | off\n/antieditaron | off\n/soadm [comando] ➔ Só ADM pode mexer' },
-                midia: { titulo: '🎵 𝐌Ú𝐒𝐈𝐂𝐀 & 𝐌Í𝐃𝐈𝐀', texto: '/play [nome] ➔ Baixa música em MP3\n/s [foto/vídeo/link] ➔ Figurinha (foto/vídeo/GIF)\n/vid [figurinha/link] ➔ Transforma em vídeo\n/pinterest [tema] ➔ Busca imagens\n/audio [nome] | /audios' },
+                                midia: { titulo: '🎵 𝐌Ú𝐒𝐈𝐂𝐀 & 𝐌Í𝐃𝐈𝐀', texto: '/play [nome] ➔ Baixa música em MP3\n/s [foto/vídeo/link] ➔ Figurinha (foto/vídeo/GIF)\n/vid [figurinha/link] ➔ Transforma em vídeo\n/ttp [texto] [#cor] [fonte] ➔ Figurinha de texto\n/pinterest [tema] ➔ Busca imagens\n/audio [nome] | /audios' },
                 jogos: { titulo: '🎮 𝐉𝐎𝐆𝐎𝐒 & 𝐌𝐀𝐓É𝐑𝐈𝐀𝐒', texto: '/parar ➔ Encerra o jogo atual\n/quiz [facil|medio|dificil]\n/matematica | /artes | /quimica\n/historia | /geografia | /biologia\n/forca ➔ Jogo da forca\n/stop ➔ Adedonha\n/velha @pessoa | /bandeira\n/dado | /moeda | /chance | /ship\n/akinator ➔ Jogo de adivinhação\n/rank jogos ➔ Top 10 jogos' },
                 interacoes: { titulo: '🤝 𝐈𝐍𝐓𝐄𝐑𝐀𝐂̧Õ𝐄𝐒 & 𝐖𝐈𝐊𝐈', texto: '/tapa | /abraco | /beijo\n/chutar | /cafune | /morder\n/chorar | /dancar | /sambar\n/rir [@pessoa] ➔ Risada com GIF\n/sofrer [@pessoa] ➔ Sofrência com GIF\n/sad [frase|texto] [tirar|por] ➔ Frase/texto emocional\n/frase [frase|texto] [motivacional|reflexivo] ➔ Frase inspiradora\n/po [rima] [g] [estilo] [N linhas] ➔ Poema\n/hist <tema> [infantil|dark|terror|...] ➔ História\n/pergunta [dúvida] ➔ Pergunta pra IA (com fontes)\n/wiki [assunto]\n/pinterest [tema]' },
                 ranks: { titulo: '🏆 𝐑𝐀𝐍𝐊𝐒 𝐍𝐎𝐑𝐌𝐀𝐈𝐒', texto: '/lindo | /gostoso | /gado\n/corno | /depressivo | /fiel | /traidor\n/broxa\n/rank jogos | /rank lindo\n/rank ativos ➔ Top 10 mais ativos do grupo\n/rank <tipo> ➔ Ranking daquele tipo' },
@@ -1196,14 +1196,35 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             await executarPlay(sock, from, msg, args.join(' '), responder);
             break;
 
-        case 's':
+                case 's':
         case 'fig':
         case 'sticker': {
-            await executarSticker(sock, from, msg, args.join(' '), responder);
+            // 🔑 Parse: /s [meio|inicio|fim] [segundos]  ou  /s [segundos]
+            const partes = args.map(a => a.toLowerCase());
+            let posicao = null;   // 'meio' | 'inicio' | 'fim' | null
+            let duracao = null;   // segundos
+
+            for (const p of partes) {
+                if (['meio', 'inicio', 'início', 'fim'].includes(p)) {
+                    posicao = p === 'início' ? 'inicio' : p;
+                } else if (/^\d+$/.test(p)) {
+                    const n = parseInt(p);
+                    if (n > 0 && n <= 300) duracao = n;
+                }
+            }
+
+            // Monta o texto que o funcoes_midia vai interpretar
+            // Ex: "meio:30" | "inicio:15" | "fim:20" | "60" | ""
+            let opcoes = '';
+            if (posicao && duracao) opcoes = posicao + ':' + duracao;
+            else if (posicao) opcoes = posicao + ':10';      // padrão 10s
+            else if (duracao) opcoes = 'inicio:' + duracao;  // só número = do início
+
+            await executarSticker(sock, from, msg, opcoes, responder);
             break;
         }
 
-        case 'vid':
+               case 'vid':
         case 'video': {
             const quoted = msg.message.extendedTextMessage?.contextInfo?.quotedMessage;
             const targetMsg = quoted ? { message: quoted } : msg;
@@ -1218,62 +1239,32 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
                     inputPath = path.join(__dirname, 'vid_in_' + Date.now() + '.webp');
                     fs.writeFileSync(inputPath, buffer);
                 } else if (matchLink) {
-                    let url = matchLink.shift();
-                    const criarCookie = (envName, fileName) => {
-                        const val = process.env[envName] || '';
-                        if (!val) return '';
-                        const p = path.join(__dirname, fileName);
-                        try { fs.writeFileSync(p, val); return `--cookies "${p}"`; } catch (e) { console.log('[vid] erro ao criar ' + fileName + ':', e.message); return ''; }
-                    };
-                    const cookieTikTok = criarCookie('TIKTOK_COOKIES', 'cookies_tiktok.txt');
-                    const cookieInsta = criarCookie('INSTAGRAM_COOKIES', 'cookies_instagram.txt');
-                    const cookieX = criarCookie('X_COOKIES', 'cookies_x.txt');
-                    const cookieYT = criarCookie('YT_COOKIES', 'cookies_youtube.txt') || criarCookie('YOUTUBE_COOKIES', 'cookies_youtube.txt');
-                    if (url.includes('tiktok.com')) {
-                        try {
-                            const { tiktok } = require('@coflyn/scrapr');
-                            const scrapers = [
-                                { nome: 'snaptik', fn: tiktok.snaptik },
-                                { nome: 'ssstik', fn: tiktok.ssstik },
-                                { nome: 'tiktokio', fn: tiktok.tiktokio }
-                            ];
-                            let resolvido = false;
-                            for (const s of scrapers) {
-                                try {
-                                    const res = await s.fn(url);
-                                    if (res.status && res.result && res.result.downloads && res.result.downloads.length > 0) { url = res.result.downloads[0].url; console.log('[vid] TikTok resolvido via ' + s.nome + ':', url); resolvido = true; break; }
-                                } catch (e) { console.log('[vid] ' + s.nome + ' falhou:', e.message); }
-                            }
-                            if (!resolvido) return responder('❌ Não consegui resolver esse link do TikTok. Tente outro link.');
-                        } catch (e) { console.log('[vid] erro scrapr:', e.message); return responder('❌ Erro ao resolver link do TikTok. Tente de novo.'); }
-                    }
-                    url = url.replace(/\/photo\//, '/video/');
-                    let cookiesParaUsar = '';
-                    if (url.includes('instagram.com')) cookiesParaUsar = cookieInsta;
-                    else if (url.includes('tiktok.com')) cookiesParaUsar = cookieTikTok;
-                    else if (url.includes('x.com') || url.includes('twitter.com')) cookiesParaUsar = cookieX;
-                    else if (url.includes('youtube.com') || url.includes('youtu.be')) cookiesParaUsar = cookieYT;
-                    if (!cookiesParaUsar) {
-                        const cookiesPath = path.join(__dirname, 'cookies', 'cookies.txt');
-                        if (fs.existsSync(cookiesPath)) cookiesParaUsar = `--cookies "${cookiesPath}"`;
-                    }
                     await responder('🎬 Baixando mídia do link...');
-                    inputPath = path.join(__dirname, 'vid_in_' + Date.now() + '.mp4');
-                    const ytdlpBin = fs.existsSync(path.join(__dirname, 'yt-dlp')) ? `"${path.join(__dirname, 'yt-dlp')}"` : 'yt-dlp';
-                    const cmdDownload = `${ytdlpBin} ${cookiesParaUsar} --ffmpeg-location /usr/bin/ffmpeg --no-playlist --socket-timeout 30 -f "mp4/best" --max-filesize 25M -o "${inputPath}" "${url}"`;
-                    await new Promise((resolve, reject) => exec(cmdDownload, { timeout: 50000 }, (err) => err ? reject(err) : resolve()));
+                    const { baixarVideoDoLink } = require('./funcoes_midia');
+                    const baixou = await baixarVideoDoLink(texto, responder);
+                    if (baixou.erro) return responder(baixou.erro);
+                    inputPath = baixou.path;
                 } else {
                     return responder('❌ Responda uma figurinha ou mande */vid [link]* para converter em vídeo!');
                 }
+
                 if (!fs.existsSync(inputPath)) return responder('❌ Não consegui obter o arquivo.');
+
                 const outPath = path.join(__dirname, 'vid_out_' + Date.now() + '.mp4');
                 const ffmpegBin = 'ffmpeg';
                 const cmdVid = `${ffmpegBin} -y -i "${inputPath}" -c:v libx264 -pix_fmt yuv420p -movflags +faststart -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" "${outPath}"`;
                 await new Promise((resolve, reject) => exec(cmdVid, { timeout: 40000 }, (err) => err ? reject(err) : resolve()));
+
                 if (!fs.existsSync(outPath)) return responder('❌ Falha ao converter.');
-                await sock.sendMessage(from, { video: fs.readFileSync(outPath), caption: '🎬 Vídeo convertido!' }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
-            } catch (e) { console.log('[vid] erro:', e.message); await responder('❌ Erro ao converter: ' + e.message); }
-            finally {
+
+                await sock.sendMessage(from, {
+                    video: fs.readFileSync(outPath),
+                    caption: '🎬 Vídeo convertido!'
+                }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
+            } catch (e) {
+                console.log('[vid] erro:', e.message);
+                await responder('❌ Erro ao converter: ' + e.message);
+            } finally {
                 if (inputPath && fs.existsSync(inputPath)) { try { fs.unlinkSync(inputPath); } catch {} }
                 if (fs.existsSync(tempDir)) { try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch {} }
                 const outFiles = fs.readdirSync(__dirname).filter(f => f.startsWith('vid_out_') && f.endsWith('.mp4'));
@@ -1370,7 +1361,27 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             } catch (e) { console.log('[pinterest] erro:', e.message); await responder('❌ Erro ao buscar imagens.'); }
             break;
         }
+        case 'ttp': {
+            const textoOriginal = args.join(' ').trim();
+            if (!textoOriginal) return responder('❌ Use: */ttp <texto>*\nEx: /ttp eu amo morango verde #ff0000 double struck');
 
+            await responder('🎨 Criando figurinha de texto...');
+
+            try {
+                const { criarStickerTexto } = require('./funcoes_midia');
+                const resultado = await criarStickerTexto(textoOriginal);
+
+                if (resultado.erro) return responder('❌ ' + resultado.erro);
+
+                await sock.sendMessage(from, {
+                    sticker: resultado.buffer
+                }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
+            } catch (e) {
+                console.log('[ttp] erro:', e.message);
+                await responder('❌ Erro ao criar figurinha de texto.');
+            }
+            break;
+        }
         case 'admins': {
             if (!isGroup) return responder('❌ Só em grupos.');
             if (!groupMeta) { try { groupMeta = await sock.groupMetadata(from); } catch { return responder('❌ Não consegui buscar os ADMs.'); } }

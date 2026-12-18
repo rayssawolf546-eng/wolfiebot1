@@ -2104,17 +2104,18 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             break;
         }
 
-        case 'leaderboard':
+           case 'leaderboard':
         case 'rankeco': {
             const top = eco.getTop(10, from);
             if (top.length === 0) return responder('🏆 Ninguém tem dinheiro ainda neste grupo!');
             let txt = '🏆 *TOP 10 - ECONOMIA* 🏆\n\n';
             top.forEach((item, i) => {
                 const med = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1) + '.';
-                const nome = item.nome || item.jid;
+                let nome = (item.nome || '').toString().replace(/^@+/, '').trim();
+                if (!nome || /^\d+$/.test(nome)) nome = 'Anônimo';
                 txt += med + ' *' + nome + '* — ' + item.total + ' moedas\n';
             });
-            await responder(txt);
+            await responder(txt);   // 🔑 sem mentions — não marca ninguém
             break;
         }
 

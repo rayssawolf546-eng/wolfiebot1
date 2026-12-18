@@ -321,7 +321,8 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
     }
 
     if (!body.startsWith(PREFIXO)) {
-        if (cfg.bot && body.trim().length > 0 && estaAtivo(from) && !ehEco(body.trim()) && !msg.key.fromMe) {
+        // 🔑 Modo +18 só responde se o Wolfie IA estiver DESLIGADO (senão o Wolfie IA responde)
+        if (cfg.bot && !cfg.wolfieIA && body.trim().length > 0 && estaAtivo(from) && !ehEco(body.trim()) && !msg.key.fromMe) {
             const falouComigo = foiMencionadoOuCitado(msg, sock);
             if (!isGroup || falouComigo) {
                 const nomeA = msg.pushName || sender.split('@')[0];
@@ -329,6 +330,7 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
                 if (adulto) return responder(adulto);
             }
         }
+        // 🔑 Wolfie IA só responde se cfg.wolfieIA estiver LIGADO
         if (cfg.bot && cfg.wolfieIA && body.trim().length > 0 && !ehEco(body.trim()) && !msg.key.fromMe) {
             const falouComigo = foiMencionadoOuCitado(msg, sock);
             if (!isGroup || falouComigo) {
@@ -403,16 +405,8 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
         salvarBanco();
         return responder('🐺💬 *Modo Wolfie IA ATIVADO neste chat!*');
     }
-      if (comando === 'wolfieoff' || (comando === 'wolfie' && texto === 'off')) {
+     if (comando === 'wolfieoff' || (comando === 'wolfie' && texto === 'off')) {
         cfg.wolfieIA = false;
-        if (estaAtivo(from)) {
-            await processarAdulto({ texto: '/18 off', grupoId: from, autorId: sender, autorNome: '', alvoId: null, alvoNome: null, participantes: [], ehAdmin: true });
-            // 🔑 Força gravação imediata do modo +18 (o salvar() do adulto.js é debounced)
-            try {
-                const adulto = require('./adulto');
-                if (typeof adulto.gravarAgora === 'function') adulto.gravarAgora();
-            } catch {}
-        }
         salvarBanco();
         return responder('🐺💤 *Wolfie IA DESATIVADO neste chat!* (o bot continua funcionando)');
     }

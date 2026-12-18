@@ -5,6 +5,7 @@ const path = require('path');
 const yts = require('yt-search');
 const { exec, execSync } = require('child_process');
 const { downloadMediaMessage } = require('@whiskeysockets/baileys');
+const sharp = require('sharp');
 
 const FFMPEG_BIN = fs.existsSync(path.join(__dirname, 'ffmpeg.exe')) ? `"${path.join(__dirname, 'ffmpeg.exe')}"` : 'ffmpeg';
 const FFPROBE_BIN = fs.existsSync(path.join(__dirname, 'ffprobe.exe')) ? `"${path.join(__dirname, 'ffprobe.exe')}"` : 'ffprobe';
@@ -85,10 +86,7 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
             await responder('🎬 Criando figurinha...');
             try {
                 const gifBuffer = fs.readFileSync(inputPath);
-                const result = await StickEngine.create(gifBuffer, {
-                    fit: 'cover',
-                    cropBorders: false
-                });
+                const result = await StickEngine.create(gifBuffer, { fit: 'cover', cropBorders: false });
                 await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
             } catch (e) {
                 console.log('[sticker] erro stickengine gif:', e.message);
@@ -132,7 +130,6 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
         } else if (posicao === 'fim' && duracaoTotal > 0) {
             ss = Math.max(0, Math.floor(duracaoTotal - duracao));
         }
-        // 'inicio' ou null → ss = 0
 
         // 4. Cortar o vídeo com -ss (posição) e -t (duração) dinâmicos
         videoCortado = path.join(__dirname, 'corte_' + Date.now() + '.mp4');
@@ -141,7 +138,6 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
         execSync(cmdCorte, { timeout: 30000 });
 
         if (temAudio) {
-            // 3A. COM áudio: usar wa-sound-sticker
             await responder('🎬🔊 Criando figurinha com som...');
             const { sendSoundSticker } = await import('wa-sound-sticker');
             await sendSoundSticker(sock, from, {
@@ -154,14 +150,10 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
                 duration: duracao
             });
         } else {
-            // 3B. SEM áudio: usar StickEngine
             await responder('🎬 Criando figurinha...');
             try {
                 const videoBuffer = fs.readFileSync(videoCortado);
-                const result = await StickEngine.create(videoBuffer, {
-                    fit: 'cover',
-                    cropBorders: false
-                });
+                const result = await StickEngine.create(videoBuffer, { fit: 'cover', cropBorders: false });
                 await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
             } catch (e) {
                 console.log('[sticker] erro stickengine vídeo:', e.message);
@@ -183,6 +175,16 @@ async function executarSticker(sock, from, msg, texto, responder) {
     const isImage = targetMsg.message?.imageMessage;
     const isVideo = targetMsg.message?.videoMessage;
 
+    // 🔑 Parse do texto: "meio:30" | "inicio:15" | "fim:20" | "inicio:60" | ""
+    let posicao = null;
+    let duracao = 10;
+    if (texto && texto.includes(':')) {
+        const [p, d] = texto.split(':');
+        if (['meio', 'inicio', 'fim'].includes(p)) posicao = p;
+        const n = parseInt(d);
+        if (n > 0 && n <= 300) duracao = n;
+    }
+
     const matchLink = texto.match(/(https?:\/\/[^\s]+)/);
     if (matchLink && !isImage && !isVideo) {
         const url = matchLink.shift();
@@ -195,7 +197,7 @@ async function executarSticker(sock, from, msg, texto, responder) {
                 console.log('Erro download link:', stderr || err?.message);
                 return responder('❌ Não consegui baixar desse link.');
             }
-            await processarVideoParaFigurinha(sock, from, msg, videoBaixado, responder);
+            await processarVideoParaFigurinha(sock, from, msg, videoBaixado, responder, posicao, duracao);
         });
         return;
     }
@@ -207,10 +209,7 @@ async function executarSticker(sock, from, msg, texto, responder) {
         const buffer = await downloadMediaMessage(targetMsg, 'buffer', {});
         if (isImage) {
             try {
-               const result = await StickEngine.create(buffer, {
-    fit: 'cover',
-    cropBorders: false
-});
+                const result = await StickEngine.create(buffer, { fit: 'cover', cropBorders: false });
                 await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
             } catch (e) {
                 console.log('[sticker] erro stickengine:', e.message);
@@ -219,10 +218,11 @@ async function executarSticker(sock, from, msg, texto, responder) {
         } else if (isVideo) {
             const inpVid = path.join(__dirname, 'vid_' + Date.now() + '.mp4');
             fs.writeFileSync(inpVid, buffer);
-            await processarVideoParaFigurinha(sock, from, msg, inpVid, responder);
+            await processarVideoParaFigurinha(sock, from, msg, inpVid, responder, posicao, duracao);
         }
     } catch { await responder('❌ Erro ao baixar a mídia do WhatsApp.'); }
 }
+
 // 🔑 Baixa um vídeo de link usando o MESMO fluxo do /s (YTDLP_BIN + cookies + scraper TikTok)
 async function baixarVideoDoLink(texto, responder) {
     const matchLink = texto.match(/(https?:\/\/[^\s]+)/);
@@ -230,11 +230,8 @@ async function baixarVideoDoLink(texto, responder) {
 
     let url = matchLink.shift();
     const videoBaixado = path.join(__dirname, 'vid_in_' + Date.now() + '.mp4');
-
-    // 🔑 Cookies do YouTube (via YT_COOKIES / COOKIES_PATH)
     const cookiesArg = fs.existsSync(COOKIES_PATH) ? `--cookies "${COOKIES_PATH}"` : '';
 
-    // 🔑 TikTok: usa o scraper (@coflyn/scrapr) antes de tentar yt-dlp direto
     if (url.includes('tiktok.com')) {
         try {
             const { tiktok } = require('@coflyn/scrapr');
@@ -253,9 +250,7 @@ async function baixarVideoDoLink(texto, responder) {
                         resolvido = true;
                         break;
                     }
-                } catch (e) {
-                    console.log('[vid] ' + s.nome + ' falhou:', e.message);
-                }
+                } catch (e) { console.log('[vid] ' + s.nome + ' falhou:', e.message); }
             }
             if (!resolvido) return { erro: '❌ Não consegui resolver esse link do TikTok.' };
         } catch (e) {
@@ -264,10 +259,8 @@ async function baixarVideoDoLink(texto, responder) {
         }
     }
 
-    // 🔑 Corrige links de foto do TikTok
     url = url.replace(/\/photo\//, '/video/');
 
-    // 🔑 Escolhe o cookie certo por domínio (além do YT_COOKIES global)
     let cookiesParaUsar = cookiesArg;
     if (!cookiesParaUsar) {
         const cookieMap = {
@@ -290,7 +283,6 @@ async function baixarVideoDoLink(texto, responder) {
         }
     }
 
-    // 🔑 Fallback: cookies.txt do volume
     if (!cookiesParaUsar) {
         const cookiesPath = path.join(__dirname, 'cookies', 'cookies.txt');
         if (fs.existsSync(cookiesPath)) cookiesParaUsar = `--cookies "${cookiesPath}"`;
@@ -300,85 +292,102 @@ async function baixarVideoDoLink(texto, responder) {
     console.log('[vid] cmdDownload =', cmdDownload);
 
     await new Promise((resolve, reject) => exec(cmdDownload, { timeout: 50000 }, (err, stdout, stderr) => {
-        if (err) {
-            console.log('[vid] erro yt-dlp:', stderr || err?.message);
-            reject(err);
-        } else resolve();
+        if (err) { console.log('[vid] erro yt-dlp:', stderr || err?.message); reject(err); }
+        else resolve();
     }));
 
     if (!fs.existsSync(videoBaixado)) return { erro: '❌ Não consegui baixar esse link.' };
     return { ok: true, path: videoBaixado };
 }
-// 🔑 Cria sticker de texto com cor de fundo, cor de letra automática e fonte custom
-async function criarStickerTexto(texto) {
-    try {
-        // 1. Parse: extrai cor (#hex) e fonte (última palavra ou frase entre aspas)
-        // Ex: "eu amo morango verde #ff0000 double struck"
-        //     → texto = "eu amo morango verde"
-        //     → cor = "#ff0000"
-        //     → fonte = "double struck"
-        let textoLimpo = texto;
-        let corFundo = '#FFFFFF';   // padrão: branco
-        let fonte = 'Arial';        // padrão: Arial
 
-        // 🔑 Extrai cor #hex (ex: #ff0000, #F00, #123456)
-        const matchCor = textoLimpo.match(/#[0-9a-fA-F]{3,8}\b/);
-        if (matchCor) {
-            corFundo = matchCor[0];
-            textoLimpo = textoLimpo.replace(matchCor[0], '').trim();
-        }
+// 🔑 Mapa manual de nomes PT/EN (prioridade máxima — nomes mais comuns)
+const CORES_MANUAIS = {
+    // português
+    'branco': '#FFFFFF', 'preto': '#000000', 'vermelho': '#FF0000', 'verde': '#00FF00',
+    'azul': '#0000FF', 'amarelo': '#FFFF00', 'roxo': '#800080', 'laranja': '#FFA500',
+    'rosa': '#FFC0CB', 'cinza': '#808080', 'marrom': '#A52A2A', 'bege': '#F5F5DC',
+    'dourado': '#FFD700', 'prata': '#C0C0C0', 'turquesa': '#40E0D0', 'lilás': '#C8A2C8',
+    'lilas': '#C8A2C8', 'magenta': '#FF00FF', 'ciano': '#00FFFF', 'vinho': '#722F37',
+    'salmão': '#FA8072', 'salmao': '#FA8072', 'oliva': '#808000', 'coral': '#FF7F50',
+    // inglês
+    'white': '#FFFFFF', 'black': '#000000', 'red': '#FF0000', 'green': '#00FF00',
+    'blue': '#0000FF', 'yellow': '#FFFF00', 'purple': '#800080', 'orange': '#FFA500',
+    'pink': '#FFC0CB', 'gray': '#808080', 'grey': '#808080', 'brown': '#A52A2A',
+    'gold': '#FFD700', 'silver': '#C0C0C0', 'turquoise': '#40E0D0', 'violet': '#EE82EE',
+    'cyan': '#00FFFF', 'magenta': '#FF00FF', 'wine': '#722F37', 'olive': '#808000',
+    'coral': '#FF7F50', 'indigo': '#4B0082', 'teal': '#008080', 'lime': '#00FF00',
+    'navy': '#000080', 'maroon': '#800000', 'aqua': '#00FFFF', 'fuchsia': '#FF00FF'
+};
 
-        // 🔑 Extrai fonte: procura por "double struck", "bold", "italic", etc.
-        // Se a última "palavra composta" for uma fonte conhecida, usa
-        const fontesConhecidas = [
-            'double struck', 'double-struck', 'blackboard bold',
-            'bold', 'italic', 'bold italic', 'monospace', 'serif', 'sans-serif',
-            'cursive', 'fantasy', 'impact', 'comic sans', 'courier', 'georgia',
-            'verdana', 'times new roman', 'arial', 'helvetica', 'roboto',
-            'open sans', 'lato', 'montserrat', 'poppins', 'inter'
-        ];
-        const textoLower = textoLimpo.toLowerCase();
-        let fonteEncontrada = null;
-        for (const f of fontesConhecidas) {
-            if (textoLower.endsWith(f)) {
-                fonteEncontrada = f;
-                textoLimpo = textoLimpo.slice(0, -f.length).trim();
-                break;
-            }
-        }
-        if (fonteEncontrada) {
-            // 🔑 "double struck" → usa os caracteres Unicode double-struck (não precisa de fonte externa)
-            if (fonteEncontrada === 'double struck' || fonteEncontrada === 'double-struck' || fonteEncontrada === 'blackboard bold') {
-                textoLimpo = converterDoubleStruck(textoLimpo);
-                fonte = 'Arial'; // double-struck é Unicode, não fonte
-            } else {
-                fonte = fonteEncontrada;
-            }
-        }
-
-        if (!textoLimpo.trim()) return { erro: 'Texto vazio depois de remover cor/fonte.' };
-
-        // 2. Calcula a cor da letra baseado na luminância do fundo
-        const corLetra = calcularCorLetra(corFundo);
-
-        // 3. Monta o SVG com o texto
-        const svg = montarSvgTexto(textoLimpo, corFundo, corLetra, fonte);
-
-        // 4. Renderiza com sharp (SVG → WebP 512x512)
-        const sharp = require('sharp');
-        const buffer = await sharp(Buffer.from(svg))
-            .resize(512, 512, { fit: 'contain', background: corFundo })
-            .webp({ quality: 90 })
-            .toBuffer();
-
-        return { ok: true, buffer };
-    } catch (e) {
-        console.log('[ttp] erro criarStickerTexto:', e.message);
-        return { erro: 'Falha ao criar figurinha de texto: ' + e.message };
-    }
+// 🔑 Lista completa de nomes de cor (via color-name-list, ~30.000 nomes)
+let CORES_LISTA = {};
+try {
+    const colorNameList = require('color-name-list');
+    CORES_LISTA = colorNameList.reduce((o, { name, hex }) => {
+        o[name.toLowerCase()] = hex.toUpperCase();
+        return o;
+    }, {});
+} catch (e) {
+    console.log('[ttp] color-name-list não instalado. Use: npm install color-name-list');
 }
 
-// 🔑 Converte texto para double-struck Unicode (ex: "abc" → "𝕒𝕓𝕔")
+// 🔑 Resolve QUALQUER cor: #hex (3/4/6/8), nome PT/EN (manual) ou nome completo (color-name-list)
+// Retorna { cor: '#RRGGBB' } ou { erro: '...' }
+function resolverCor(cor) {
+    const c = String(cor || '').trim();
+    if (!c) return { erro: 'Cor vazia.' };
+
+    const cLower = c.toLowerCase();
+
+    // 1. #hex (com #): 3, 4, 6 ou 8 dígitos
+    if (/^#[0-9a-f]{3,8}$/i.test(c)) {
+        const h = c.slice(1);
+        // 3 dígitos → expande (ex: #f00 → #FF0000)
+        if (h.length === 3) {
+            const exp = h.split('').map(x => x + x).join('');
+            return { cor: '#' + exp.toUpperCase() };
+        }
+        // 4 dígitos (RGBA) → descarta o alpha e expande (ex: #f00f → #FF0000)
+        if (h.length === 4) {
+            const exp = h.slice(0, 3).split('').map(x => x + x).join('');
+            return { cor: '#' + exp.toUpperCase() };
+        }
+        // 6 dígitos → direto
+        if (h.length === 6) return { cor: '#' + h.toUpperCase() };
+        // 8 dígitos (RRGGBBAA) → descarta o alpha
+        if (h.length === 8) return { cor: '#' + h.slice(0, 6).toUpperCase() };
+        return { erro: 'Formato de #hex inválido: "' + c + '". Use #RGB, #RGBA, #RRGGBB ou #RRGGBBAA.' };
+    }
+
+    // 2. hex sem # (ex: "ff0000", "f00")
+    if (/^[0-9a-f]{3}$/i.test(c)) {
+        const exp = c.split('').map(x => x + x).join('');
+        return { cor: '#' + exp.toUpperCase() };
+    }
+    if (/^[0-9a-f]{6}$/i.test(c)) {
+        return { cor: '#' + c.toUpperCase() };
+    }
+
+    // 3. Nome manual (PT/EN) — prioridade
+    if (CORES_MANUAIS[cLower]) return { cor: CORES_MANUAIS[cLower] };
+
+    // 4. Nome na lista completa (color-name-list)
+    if (CORES_LISTA[cLower]) return { cor: CORES_LISTA[cLower] };
+
+    // 5. Tenta normalizar: troca espaço/hífen por nada (ex: "azul marinho" → "azulmarinho")
+    const cSemSep = cLower.replace(/[-\s_]+/g, '');
+    if (CORES_MANUAIS[cSemSep]) return { cor: CORES_MANUAIS[cSemSep] };
+    if (CORES_LISTA[cSemSep]) return { cor: CORES_LISTA[cSemSep] };
+
+    // 6. Tenta com hífen (ex: "azulmarinho" → "azul-marinho")
+    const cComHifen = cLower.replace(/\s+/g, '-');
+    if (CORES_LISTA[cComHifen]) return { cor: CORES_LISTA[cComHifen] };
+
+    // 7. Não reconheceu
+    return { erro: '❌ Cor não reconhecida: "' + cor + '". Use #hex (ex: #ff0000) ou um nome de cor (ex: verde, azul-marinho, dark blue).' };
+}
+
+// 🔑 Converte texto para double-struck Unicode
 function converterDoubleStruck(texto) {
     const mapa = {
         'a':'𝕒','b':'𝕓','c':'𝕔','d':'𝕕','e':'𝕖','f':'𝕗','g':'𝕘','h':'𝕙','i':'𝕚','j':'𝕛','k':'𝕜','l':'𝕝','m':'𝕞',
@@ -392,27 +401,22 @@ function converterDoubleStruck(texto) {
 
 // 🔑 Calcula cor da letra (preto ou branco) baseado na luminância do fundo
 function calcularCorLetra(hex) {
-    // Remove # e expande #RGB → #RRGGBB
     let h = hex.replace('#', '');
     if (h.length === 3) h = h.split('').map(c => c + c).join('');
     const r = parseInt(h.substr(0, 2), 16) / 255;
     const g = parseInt(h.substr(2, 2), 16) / 255;
     const b = parseInt(h.substr(4, 2), 16) / 255;
 
-    // Fórmula de luminância WCAG
     const linear = (c) => c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
     const lum = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
 
-    // Se luminância > 0.5 → fundo claro → letra preta; senão → letra branca
     return lum > 0.5 ? '#000000' : '#FFFFFF';
 }
 
 // 🔑 Monta o SVG com o texto centralizado
 function montarSvgTexto(texto, corFundo, corLetra, fonte) {
-    // Escapa caracteres especiais do XML
     const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-    // Quebra o texto em linhas (máx ~20 chars por linha pra caber em 512px)
     const palavras = texto.split(/\s+/);
     const linhas = [];
     let linhaAtual = '';
@@ -426,7 +430,6 @@ function montarSvgTexto(texto, corFundo, corLetra, fonte) {
     }
     if (linhaAtual) linhas.push(linhaAtual.trim());
 
-    // Calcula o tamanho da fonte baseado no número de linhas
     const fontSize = linhas.length <= 2 ? 48 : linhas.length <= 4 ? 36 : 28;
     const lineHeight = fontSize * 1.2;
     const totalHeight = linhas.length * lineHeight;
@@ -442,5 +445,47 @@ function montarSvgTexto(texto, corFundo, corLetra, fonte) {
     </svg>`;
 }
 
-module.exports = { executarPlay, executarSticker, baixarVideoDoLink, criarStickerTexto };
+// 🔑 Cria sticker de texto com cor de fundo, cor de letra automática e fonte custom
+async function criarStickerTexto(texto) {
+    try {
+        // Parse com separador '!': texto!cor!fonte
+        const partes = texto.split('!');
+        let textoLimpo = (partes[0] || '').trim();
+        let corFundo = '#FFFFFF';
+        let fonte = 'Arial';
 
+              if (partes[1]) {
+            const corResolvida = resolverCor(partes[1].trim());
+            if (corResolvida.erro) return { erro: corResolvida.erro };
+            corFundo = corResolvida.cor;
+        }
+
+        if (partes[2]) {
+            const fonteRaw = partes[2].trim();
+            const fonteLower = fonteRaw.toLowerCase();
+            if (['double struck', 'double-struck', 'blackboard bold'].includes(fonteLower)) {
+                textoLimpo = converterDoubleStruck(textoLimpo);
+                fonte = 'Arial';
+            } else {
+                fonte = fonteRaw;
+            }
+        }
+
+        if (!textoLimpo.trim()) return { erro: 'Texto vazio.' };
+
+        const corLetra = calcularCorLetra(corFundo);
+        const svg = montarSvgTexto(textoLimpo, corFundo, corLetra, fonte);
+
+        const buffer = await sharp(Buffer.from(svg))
+            .resize(512, 512, { fit: 'contain', background: corFundo })
+            .webp({ quality: 90 })
+            .toBuffer();
+
+        return { ok: true, buffer };
+    } catch (e) {
+        console.log('[ttp] erro criarStickerTexto:', e.message);
+        return { erro: 'Falha ao criar figurinha de texto: ' + e.message };
+    }
+}
+
+module.exports = { executarPlay, executarSticker, baixarVideoDoLink, criarStickerTexto };

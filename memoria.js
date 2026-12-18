@@ -47,5 +47,8 @@ function limpar() {
         atividade.delete(ordenado[i][0]);
     }
 }
+function limparHistoricoChat(chave) {
+    historicoChat.delete(chave);
+}
 
-module.exports = { ehEco, marcarEco, tocarAtividade, getHistorico, podar, limpar, normalizar };
+module.exports = { ehEco, marcarEco, tocarAtividade, getHistorico, podar, limpar, normalizar, limparHistoricoChat };

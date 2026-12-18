@@ -2103,7 +2103,29 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             await responder('🏦 Você sacou *' + valor + ' moedas* do banco!');
             break;
         }
+        case 'balance':
+        case 'saldo': {
+            const chave = eco.resolverChave(sender);
+            const u = eco.getUser(chave);
 
+            let texto = '💰 *SEU SALDO*\n\n';
+            texto += '• Carteira: *' + u.carteira + ' moedas*\n';
+            texto += '• Banco: *' + u.banco + ' moedas*\n';
+            texto += '• Total: *' + (u.carteira + u.banco) + ' moedas*';
+
+            if (u.banco < 0) {
+                texto += '\n\n🏦 *DÍVIDA:* você deve *' + Math.abs(u.banco) + ' moedas* ao banco.';
+            }
+
+            const prisao = eco.tempoRestantePreso(chave, from);
+            if (prisao) {
+                const tempoTexto = (prisao.horas > 0 ? prisao.horas + 'h ' : '') + prisao.minutos + 'm ' + prisao.segundos + 's';
+                texto += '\n\n🚔 *PRESO NESTE GRUPO:* ' + tempoTexto + ' restantes\n📋 Motivo: ' + prisao.motivo;
+            }
+
+            await responder(texto);
+            break;
+        }
            case 'leaderboard':
         case 'rankeco': {
             const top = eco.getTop(10, from);

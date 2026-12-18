@@ -1814,22 +1814,21 @@ case 'somenteadm': {
             await responder('🔓 Grupo aberto!');
             break;
         }
-        case 'autofechar': {
+               case 'autofechar': {
             if (!isGroup || !isAdmin) return responder(MSG_SEM_ADMIN);
             const chave = 'autofechar:' + from;
 
             if (texto === 'off') {
                 const task = tarefasAgendadas.get(chave);
-                if (!task) return responder('ℹ️ Não há fechamento automático agendado neste grupo.');
-                task.stop();
+                if (task) task.stop();
                 tarefasAgendadas.delete(chave);
+                extras.removerAgendamento(from, 'autofechar');
                 return responder('🔓 *Fechamento automático DESLIGADO!*');
             }
 
             const [hh, mm] = texto.split(':');
             if (!hh || !mm) return responder('❌ Use: /autofechar 23:00 ou /autofechar off');
 
-            // Se já existia um, cancela antes de criar outro
             const antiga = tarefasAgendadas.get(chave);
             if (antiga) antiga.stop();
 
@@ -1839,6 +1838,7 @@ case 'somenteadm': {
             }, { timezone: 'America/Sao_Paulo' });
 
             tarefasAgendadas.set(chave, task);
+            extras.salvarAgendamento(from, 'autofechar', texto);
             await responder('✅ Fechará todo dia às ' + hh + ':' + mm + '! Use */autofechar off* para desligar.');
             break;
         }
@@ -1848,9 +1848,9 @@ case 'somenteadm': {
 
             if (texto === 'off') {
                 const task = tarefasAgendadas.get(chave);
-                if (!task) return responder('ℹ️ Não há abertura automática agendada neste grupo.');
-                task.stop();
+                if (task) task.stop();
                 tarefasAgendadas.delete(chave);
+                extras.removerAgendamento(from, 'autoabrir');
                 return responder('🔒 *Abertura automática DESLIGADA!*');
             }
 
@@ -1866,6 +1866,7 @@ case 'somenteadm': {
             }, { timezone: 'America/Sao_Paulo' });
 
             tarefasAgendadas.set(chave, task);
+            extras.salvarAgendamento(from, 'autoabrir', texto);
             await responder('✅ Abrirá todo dia às ' + hh + ':' + mm + '! Use */autoabrir off* para desligar.');
             break;
         }
@@ -1875,16 +1876,16 @@ case 'somenteadm': {
 
             if (texto === 'off') {
                 const task = tarefasAgendadas.get(chave);
-                if (!task) return responder('ℹ️ Não há mensagem agendada neste chat.');
-                task.stop();
+                if (task) task.stop();
                 tarefasAgendadas.delete(chave);
+                extras.removerAgendamento(from, 'agendar');
                 return responder('🔕 *Mensagem agendada DESLIGADA!*');
             }
 
             if (texto === 'on') {
-                const task = tarefasAgendadas.get(chave);
-                if (task && task._msg) {
-                    return responder('✅ A mensagem agendada continua ativa:\n\n' + task._msg);
+                const ag = extras.getAgendamento(from, 'agendar');
+                if (ag) {
+                    return responder('✅ A mensagem agendada continua ativa:\n\n' + ag.mensagem);
                 }
                 return responder('❌ Não há mensagem agendada. Use */agendar HH:MM mensagem* para criar.');
             }
@@ -1903,8 +1904,8 @@ case 'somenteadm': {
                 await sock.sendMessage(from, { text: '⏰ MENSAGEM PROGRAMADA:\n\n' + msgAgendada });
             }, { timezone: 'America/Sao_Paulo' });
 
-            task._msg = msgAgendada; // guarda a mensagem para o /agendar on
             tarefasAgendadas.set(chave, task);
+            extras.salvarAgendamento(from, 'agendar', horario, msgAgendada);
             await responder('✅ Agendado para todo dia às ' + hh + ':' + mm + '! Use */agendar off* para desligar.');
             break;
         }

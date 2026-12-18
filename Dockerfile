@@ -15,6 +15,10 @@ COPY package*.json ./
 # 🔑 Instala tudo do package.json
 RUN npm install --no-audit --no-fund
 
+# 🔑 Força @coflyn/scrapr com verificação
+RUN npm install @coflyn/scrapr --no-audit --no-fund \
+    && node -e "require('@coflyn/scrapr'); console.log('✅ @coflyn/scrapr OK')"
+
 # 🔑 Força silent-akinator-pro com verificação
 RUN npm install silent-akinator-pro@4.0.3 --no-audit --no-fund \
     && node -e "require('silent-akinator-pro'); console.log('✅ silent-akinator-pro OK')"

@@ -88,7 +88,7 @@ const BANDEIRAS = [
 
 const partidasVelha = new Map();
 const partidasBandeira = new Map();
-
+const tarefasAgendadas = new Map();
 const COMANDOS_COM_META = new Set([
     'add', 'mute', 'mutar', 'desmutar', 'unmute', 'bl', 'blacklist',
     'unbl', 'tirarbl', 'apagar', 'del', 'clear', 'limpar', 'clean', 'admins', 'adm', 'adms',

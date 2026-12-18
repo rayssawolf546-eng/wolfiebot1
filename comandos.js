@@ -4757,8 +4757,6 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             await responder(txt);
             break;
         }
-
-        }
     }   // ← fecha o switch (comando)
 }       // ← fecha a função processarMensagem
 

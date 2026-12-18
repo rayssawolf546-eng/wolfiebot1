@@ -11,7 +11,12 @@ RUN pip3 install --break-system-packages -U "yt-dlp[default,curl-cffi]" \
 
 WORKDIR /app
 COPY package*.json ./
-RUN npm install
+RUN npm install --no-audit --no-fund
+
+# 🔑 Força a instalação do stickengine com verificação
+RUN npm install @boruto_vk7/stickengine@4.2.4 --no-audit --no-fund \
+    && node -e "require('@boruto_vk7/stickengine'); console.log('✅ stickengine OK')"
+
 COPY . .
 
 EXPOSE 7860

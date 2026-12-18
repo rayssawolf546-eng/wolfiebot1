@@ -1224,54 +1224,56 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             break;
         }
 
-               case 'vid':
-        case 'video': {
-            const quoted = msg.message.extendedTextMessage?.contextInfo?.quotedMessage;
-            const targetMsg = quoted ? { message: quoted } : msg;
-            const isSticker = targetMsg.message?.stickerMessage;
-            const matchLink = texto.match(/(https?:\/\/[^\s]+)/);
-            let inputPath = null;
-            const tempDir = path.join(__dirname, 'vid_frames_' + Date.now());
-            try {
-                if (isSticker) {
-                    await responder('🎬 Convertendo figurinha em vídeo...');
-                    const buffer = await downloadMediaMessage(targetMsg, 'buffer', {});
-                    inputPath = path.join(__dirname, 'vid_in_' + Date.now() + '.webp');
-                    fs.writeFileSync(inputPath, buffer);
-                } else if (matchLink) {
-                    await responder('🎬 Baixando mídia do link...');
-                    const { baixarVideoDoLink } = require('./funcoes_midia');
-                    const baixou = await baixarVideoDoLink(texto, responder);
-                    if (baixou.erro) return responder(baixou.erro);
-                    inputPath = baixou.path;
-                } else {
-                    return responder('❌ Responda uma figurinha ou mande */vid [link]* para converter em vídeo!');
-                }
+case 'vid':
+case 'video': {
+  const quoted = msg.message.extendedTextMessage?.contextInfo?.quotedMessage;
+  const targetMsg = quoted ? { message: quoted } : msg;
+  const isSticker = targetMsg.message?.stickerMessage;
+  const matchLink = texto.match(/(https?:\/\/[^\s]+)/);
+  let inputPath = null;
+  const tempDir = path.join(__dirname, 'vid_frames_' + Date.now());
 
-                if (!fs.existsSync(inputPath)) return responder('❌ Não consegui obter o arquivo.');
+  try {
+    if (isSticker) {
+      await responder('🎬 Convertendo figurinha em vídeo...');
+      const buffer = await downloadMediaMessage(targetMsg, 'buffer', {});
+      inputPath = path.join(__dirname, 'vid_in_' + Date.now() + '.webp');
+      fs.writeFileSync(inputPath, buffer);
+    } else if (matchLink) {
+      await responder('🎬 Baixando mídia do link...');
+      const { baixarVideoDoLink } = require('./funcoes_midia');
+      const baixou = await baixarVideoDoLink(texto, responder);
+      if (baixou.erro) return responder(baixou.erro);
+      inputPath = baixou.path;
+    } else {
+      return responder('❌ Responda uma figurinha ou mande */vid [link]* para converter em vídeo!');
+    }
 
-                const outPath = path.join(__dirname, 'vid_out_' + Date.now() + '.mp4');
-                const ffmpegBin = 'ffmpeg';
-                const cmdVid = `${ffmpegBin} -y -i "${inputPath}" -c:v libx264 -pix_fmt yuv420p -movflags +faststart -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" "${outPath}"`;
-                await new Promise((resolve, reject) => exec(cmdVid, { timeout: 40000 }, (err) => err ? reject(err) : resolve()));
+    if (!fs.existsSync(inputPath)) return responder('❌ Não consegui obter o arquivo.');
 
-                if (!fs.existsSync(outPath)) return responder('❌ Falha ao converter.');
+    const outPath = path.join(__dirname, 'vid_out_' + Date.now() + '.mp4');
+    const ffmpegBin = 'ffmpeg';
+    const cmdVid = `${ffmpegBin} -y -i "${inputPath}" -c:v libx264 -pix_fmt yuv420p -movflags +faststart -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" "${outPath}"`;
+    await new Promise((resolve, reject) => exec(cmdVid, { timeout: 40000 }, (err) => err ? reject(err) : resolve()));
 
-                await sock.sendMessage(from, {
-                    video: fs.readFileSync(outPath),
-                    caption: '🎬 Vídeo convertido!'
-                }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
-            } catch (e) {
-                console.log('[vid] erro:', e.message);
-                await responder('❌ Erro ao converter: ' + e.message);
-            } finally {
-                if (inputPath && fs.existsSync(inputPath)) { try { fs.unlinkSync(inputPath); } catch {} }
-                if (fs.existsSync(tempDir)) { try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch {} }
-                const outFiles = fs.readdirSync(__dirname).filter(f => f.startsWith('vid_out_') && f.endsWith('.mp4'));
-                for (const f of outFiles) { try { fs.unlinkSync(path.join(__dirname, f)); } catch {} }
-            }
-            break;
-        }
+    if (!fs.existsSync(outPath)) return responder('❌ Falha ao converter.');
+
+    await sock.sendMessage(from, {
+      video: fs.readFileSync(outPath),
+      caption: '🎬 Vídeo convertido!'
+    }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
+
+  } catch (e) {
+    console.log('[vid] erro:', e.message);
+    await responder('❌ Erro ao converter: ' + e.message);
+  } finally {
+    if (inputPath && fs.existsSync(inputPath)) { try { fs.unlinkSync(inputPath); } catch {} }
+    if (fs.existsSync(tempDir)) { try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch {} }
+    const outFiles = fs.readdirSync(__dirname).filter(f => f.startsWith('vid_out_') && f.endsWith('.mp4'));
+    for (const f of outFiles) { try { fs.unlinkSync(path.join(__dirname, f)); } catch {} }
+  }
+  break;
+}
 
         case 'audios': {
             const p = path.join(__dirname, 'audios');

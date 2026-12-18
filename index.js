@@ -11,10 +11,12 @@ const {
 const pino = require('pino');
 const fs = require('fs');
 const path = require('path');
+const cron = require('node-cron');
 const { getChatConfig } = require('./config');
 const comandos = require('./comandos');
 const { temJogoAtivo, temAkinatorAtivo } = require('./jogos');
 const { verificarAniversarios } = require('./extras');
+const extras = require('./extras');
 
 console.log('[index] comandos exporta:', Object.keys(comandos));
 
@@ -42,7 +44,7 @@ if (fs.existsSync(ytdlpPath)) {
 }
 
 async function iniciarWolfieBot() {
-    const { state, saveCreds } = await useMultiFileAuthState('./sessao_wolfie');
+    const { state, saveCreds } = await useMultiFileAuthState(path.join(__dirname, 'cookies', 'sessao_wolfie'));
     const { version } = await fetchLatestBaileysVersion();
 
     const sock = makeWASocket({
@@ -71,6 +73,34 @@ async function iniciarWolfieBot() {
     }
 
     sock.ev.on('creds.update', saveCreds);
+
+    // 🔑 Recria os agendamentos salvos ao iniciar
+    try {
+        const agendamentos = extras.getTodosAgendamentos ? extras.getTodosAgendamentos() : {};
+        for (const [tipo, chats] of Object.entries(agendamentos)) {
+            for (const [chatId, info] of Object.entries(chats)) {
+                const [hh, mm] = info.horario.split(':');
+                if (tipo === 'agendar') {
+                    cron.schedule(parseInt(mm) + ' ' + parseInt(hh) + ' * * *', async () => {
+                        await sock.sendMessage(chatId, { text: '⏰ MENSAGEM PROGRAMADA:\n\n' + info.mensagem });
+                    }, { timezone: 'America/Sao_Paulo' });
+                } else if (tipo === 'autofechar') {
+                    cron.schedule(parseInt(mm) + ' ' + parseInt(hh) + ' * * *', async () => {
+                        await sock.groupSettingUpdate(chatId, 'announcement');
+                        await sock.sendMessage(chatId, { text: '🔒 Fechamento automático diário!' });
+                    }, { timezone: 'America/Sao_Paulo' });
+                } else if (tipo === 'autoabrir') {
+                    cron.schedule(parseInt(mm) + ' ' + parseInt(hh) + ' * * *', async () => {
+                        await sock.groupSettingUpdate(chatId, 'not_announcement');
+                        await sock.sendMessage(chatId, { text: '🔓 Abertura automática diária!' });
+                    }, { timezone: 'America/Sao_Paulo' });
+                }
+                console.log('[agendamentos] recriado:', tipo, chatId, info.horario);
+            }
+        }
+    } catch (e) {
+        console.log('[agendamentos] erro ao recriar:', e.message);
+    }
 
     sock.ev.on('connection.update', (update) => {
         const { connection, lastDisconnect } = update;

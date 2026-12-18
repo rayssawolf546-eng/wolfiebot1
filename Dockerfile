@@ -12,12 +12,20 @@ RUN pip3 install --break-system-packages -U "yt-dlp[default,curl-cffi]" \
 WORKDIR /app
 COPY package*.json ./
 
-RUN npm install --no-audit --no-fund \
-    && npm install imgsearch-api --no-audit --no-fund \
+# 🔑 Instala tudo do package.json
+RUN npm install --no-audit --no-fund
+
+# 🔑 Força imgsearch-api com verificação
+RUN npm install imgsearch-api --no-audit --no-fund \
     && node -e "require('imgsearch-api'); console.log('✅ imgsearch-api OK')"
 
+# 🔑 Força stickengine com verificação
 RUN npm install @boruto_vk7/stickengine@4.2.4 --no-audit --no-fund \
     && node -e "require('@boruto_vk7/stickengine'); console.log('✅ stickengine OK')"
+
+# 🔑 Força akinator-client com verificação
+RUN npm install akinator-client --no-audit --no-fund \
+    && node -e "require('akinator-client'); console.log('✅ akinator-client OK')"
 
 COPY . .
 

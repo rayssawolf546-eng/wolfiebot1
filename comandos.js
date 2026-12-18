@@ -345,12 +345,15 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
     const comando = args.shift().toLowerCase();
     const texto = args.join(' ').toLowerCase();
 
-    if (comando === 'botoff' || (comando === 'bot' && texto === 'off')) {
-        cfg.bot = false; salvarBanco();
+      if (comando === 'botoff' || (comando === 'bot' && texto === 'off')) {
+        cfg.bot = false;
+        cfg.wolfieIA = false;   // 🔑 desliga a IA junto (senão o Wolfie continua respondendo)
+        salvarBanco();
         return responder('💤 *Wolfie Bot DESLIGADO neste chat!* Use */boton* para reativar aqui.');
     }
     if (comando === 'boton' || (comando === 'bot' && texto === 'on')) {
-        cfg.bot = true; salvarBanco();
+        cfg.bot = true;
+        salvarBanco();
         return responder('⚡ *Wolfie Bot LIGADO neste chat!*');
     }
 
@@ -400,10 +403,15 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
         salvarBanco();
         return responder('🐺💬 *Modo Wolfie IA ATIVADO neste chat!*');
     }
-    if (comando === 'wolfieoff' || (comando === 'wolfie' && texto === 'off')) {
+      if (comando === 'wolfieoff' || (comando === 'wolfie' && texto === 'off')) {
         cfg.wolfieIA = false;
         if (estaAtivo(from)) {
             await processarAdulto({ texto: '/18 off', grupoId: from, autorId: sender, autorNome: '', alvoId: null, alvoNome: null, participantes: [], ehAdmin: true });
+            // 🔑 Força gravação imediata do modo +18 (o salvar() do adulto.js é debounced)
+            try {
+                const adulto = require('./adulto');
+                if (typeof adulto.gravarAgora === 'function') adulto.gravarAgora();
+            } catch {}
         }
         salvarBanco();
         return responder('🐺💤 *Wolfie IA DESATIVADO neste chat!* (o bot continua funcionando)');

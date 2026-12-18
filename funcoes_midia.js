@@ -6,7 +6,7 @@ const yts = require('yt-search');
 const { exec, execSync } = require('child_process');
 const { downloadMediaMessage } = require('@whiskeysockets/baileys');
 const sharp = require('sharp');
-
+const fetch = globalThis.fetch;
 const FFMPEG_BIN = fs.existsSync(path.join(__dirname, 'ffmpeg.exe')) ? `"${path.join(__dirname, 'ffmpeg.exe')}"` : 'ffmpeg';
 const FFPROBE_BIN = fs.existsSync(path.join(__dirname, 'ffprobe.exe')) ? `"${path.join(__dirname, 'ffprobe.exe')}"` : 'ffprobe';
 
@@ -23,7 +23,112 @@ if (YT_COOKIES) {
 }
 
 const UPLOAD_TIMEOUT = 120000;
+const scrapr = require('@coflyn/scrapr');
 
+async function resolverMidia(url) {
+    // TikTok
+    if (url.includes('tiktok.com') || url.includes('vt.tiktok') || url.includes('vm.tiktok')) {
+        return await tentarScrapers(url, [
+            scrapr.tiktok.tiktokio,
+            scrapr.tiktok.snaptik,
+            scrapr.tiktok.ssstik,
+            scrapr.tiktok.savetik
+        ]);
+    }
+    // Instagram
+    if (url.includes('instagram.com')) {
+        return await tentarScrapers(url, [
+            scrapr.instagram.snapinsta,  // 🟢 High, mas ~10-15s
+            scrapr.instagram.direct,
+            scrapr.instagram.snapsave
+        ]);
+    }
+    // Twitter / X
+    if (url.includes('twitter.com') || url.includes('x.com')) {
+        return await tentarScrapers(url, [
+            scrapr.twitter.direct,       // 🟢 High, ~0.3-1s
+            scrapr.twitter.tweeload,
+            scrapr.twitter.tvd,
+            scrapr.twitter.savetwt
+        ]);
+    }
+    // Facebook
+    if (url.includes('facebook.com') || url.includes('fb.watch')) {
+        return await tentarScrapers(url, [
+            scrapr.facebook.snapsave,
+            scrapr.facebook.fdown
+        ]);
+    }
+    // YouTube
+    if (url.includes('youtube.com') || url.includes('youtu.be')) {
+        // scrapr tem youtube.ytmp3 etc., mas yt-dlp é mais confiável para YouTube
+        // Pode priorizar yt-dlp, ou tentar scrapr primeiro
+        return null; // deixar para o yt-dlp
+    }
+    // Spotify
+    if (url.includes('spotify.com')) {
+        return await tentarScrapers(url, [scrapr.spotify.spotisaver]);
+    }
+    // SoundCloud
+    if (url.includes('soundcloud.com')) {
+        return await tentarScrapers(url, [scrapr.soundcloud.klickaud]);
+    }
+    // Apple Music
+    if (url.includes('music.apple.com')) {
+        return await tentarScrapers(url, [scrapr.applemusic.aplmate]);
+    }
+    // Bilibili
+    if (url.includes('bilibili.com') || url.includes('b23.tv')) {
+        return await tentarScrapers(url, [scrapr.bilibili.direct]);
+    }
+    // Douyin
+    if (url.includes('douyin.com')) {
+        return await tentarScrapers(url, [scrapr.douyin.direct]);
+    }
+    // TeraBox
+    if (url.includes('terabox.com')) {
+        return await tentarScrapers(url, [scrapr.terabox.sechno]);
+    }
+    // Reddit
+    if (url.includes('reddit.com')) {
+        return await tentarScrapers(url, [scrapr.reddit.direct]); // 需要确认方法名
+    }
+    // Pinterest
+    if (url.includes('pinterest.com')) {
+        return await tentarScrapers(url, [scrapr.pinterest.direct]); // 需要确认方法名
+    }
+    // Pixiv
+    if (url.includes('pixiv.net')) {
+        return await tentarScrapers(url, [scrapr.pixiv.ajax]);
+    }
+    // RedNote
+    if (url.includes('xiaohongshu.com') || url.includes('rednote')) {
+        return await tentarScrapers(url, [scrapr.rednote.direct]);
+    }
+    // Bandcamp
+    if (url.includes('bandcamp.com')) {
+        return await tentarScrapers(url, [scrapr.bandcamp.direct, scrapr.bandcamp.bandcampdownloader]);
+    }
+    // MediaFire
+    if (url.includes('mediafire.com')) {
+        return await tentarScrapers(url, [scrapr.resolver.mediafire]);
+    }
+
+    // 不支持的平台，返回 null，走 yt-dlp 兜底
+    return null;
+}
+
+async function tentarScrapers(url, scrapers) {
+    for (const fn of scrapers) {
+        try {
+            const res = await fn(url);
+            if (res.status && res.result?.downloads?.length) {
+                return res.result;
+            }
+        } catch (e) { /* 继续尝试下一个 */ }
+    }
+    throw new Error('Todos os scrapers falharam para esta plataforma');
+}
 async function executarPlay(sock, from, msg, texto, responder) {
     if (!texto) return responder('❌ Digite o nome da música! Ex: */play Linkin Park Numb*');
     await responder('🔎 Procurando...');
@@ -222,6 +327,97 @@ async function executarSticker(sock, from, msg, texto, responder) {
         }
     } catch { await responder('❌ Erro ao baixar a mídia do WhatsApp.'); }
 }
+// 🔑 Resolve link curto do TikTok e tenta múltiplos scrapers em cadeia
+async function resolverTikTok(url) {
+    let urlFinal = url;
+
+    // 1. Seguir redirecionamento de link curto (vt.tiktok.com / vm.tiktok.com)
+    if (url.includes('vt.tiktok.com') || url.includes('vm.tiktok.com')) {
+        try {
+            const resp = await fetch(url, { redirect: 'follow' });
+            urlFinal = resp.url;
+            console.log('[tiktok] link curto resolvido:', urlFinal);
+        } catch (e) {
+            console.log('[tiktok] falha ao seguir redirecionamento:', e.message);
+        }
+    }
+
+    // 2. Cadeia de fallback — tiktokio e snaptik primeiro (mais confiáveis)
+    const scrapers = [
+        { nome: 'tiktokio', fn: tiktok.tiktokio },
+        { nome: 'snaptik',  fn: tiktok.snaptik  },
+        { nome: 'ssstik',   fn: tiktok.ssstik   },
+        { nome: 'savetik',  fn: tiktok.savetik  }
+    ];
+
+    for (const s of scrapers) {
+        try {
+            console.log('[tiktok] tentando:', s.nome);
+            const res = await s.fn(urlFinal);
+            if (res.status && res.result?.downloads?.length) {
+                console.log('[tiktok] OK via', s.nome);
+                return res.result;
+            }
+            console.log('[tiktok] vazio:', s.nome);
+        } catch (e) {
+            console.log('[tiktok] falhou:', s.nome, e.message);
+        }
+    }
+    throw new Error('Todos os scrapers do TikTok falharam');
+}
+// 🔑 Baixa um vídeo de link usando o MESMO fluxo do /s (YTDLP_BIN + cookies + scraper TikTok)
+async function baixarVideoDoLink(texto, responder) {
+    const matchLink = texto.match(/(https?:\/\/[^\s]+)/);
+    if (!matchLink) return { erro: '❌ Nenhum link encontrado.' };
+
+    let url = matchLink.shift();
+    const videoBaixado = path.join(__dirname, 'vid_in_' + Date.now() + '.mp4');
+    const cookiesArg = fs.existsSync(COOKIES_PATH) ? `--cookies "${COOKIES_PATH}"` : '';
+
+    if (url.includes('tiktok.com')) {
+    try {
+        const result = await resolverTikTok(url);
+
+// 🔑 Resolve link curto do TikTok e tenta múltiplos scrapers em cadeia
+async function resolverTikTok(url) {
+    let urlFinal = url;
+
+    // 1. Seguir redirecionamento de link curto (vt.tiktok.com / vm.tiktok.com)
+    if (url.includes('vt.tiktok.com') || url.includes('vm.tiktok.com')) {
+        try {
+            const resp = await fetch(url, { redirect: 'follow' });
+            urlFinal = resp.url;
+            console.log('[tiktok] link curto resolvido:', urlFinal);
+        } catch (e) {
+            console.log('[tiktok] falha ao seguir redirecionamento:', e.message);
+        }
+    }
+
+    // 2. Cadeia de fallback — tiktokio e snaptik primeiro (mais confiáveis)
+    const { tiktok } = require('@coflyn/scrapr');
+    const scrapers = [
+        { nome: 'tiktokio', fn: tiktok.tiktokio },
+        { nome: 'snaptik',  fn: tiktok.snaptik  },
+        { nome: 'ssstik',   fn: tiktok.ssstik   },
+        { nome: 'savetik',  fn: tiktok.savetik  }
+    ];
+
+    for (const s of scrapers) {
+        try {
+            console.log('[tiktok] tentando:', s.nome);
+            const res = await s.fn(urlFinal);
+            if (res.status && res.result?.downloads?.length) {
+                console.log('[tiktok] OK via', s.nome);
+                return res.result;
+            }
+            console.log('[tiktok] vazio:', s.nome);
+        } catch (e) {
+            console.log('[tiktok] falhou:', s.nome, e.message);
+        }
+    }
+
+    throw new Error('Todos os scrapers do TikTok falharam');
+}
 
 // 🔑 Baixa um vídeo de link usando o MESMO fluxo do /s (YTDLP_BIN + cookies + scraper TikTok)
 async function baixarVideoDoLink(texto, responder) {
@@ -234,33 +430,37 @@ async function baixarVideoDoLink(texto, responder) {
 
     if (url.includes('tiktok.com')) {
         try {
-            const { tiktok } = require('@coflyn/scrapr');
-            const scrapers = [
-                { nome: 'snaptik', fn: tiktok.snaptik },
-                { nome: 'ssstik', fn: tiktok.ssstik },
-                { nome: 'tiktokio', fn: tiktok.tiktokio }
-            ];
-            let resolvido = false;
-            for (const s of scrapers) {
-                try {
-                    const res = await s.fn(url);
-                    if (res.status && res.result && res.result.downloads && res.result.downloads.length > 0) {
-                        url = res.result.downloads[0].url;
-                        console.log('[vid] TikTok resolvido via ' + s.nome + ':', url);
-                        resolvido = true;
-                        break;
-                    }
-                } catch (e) { console.log('[vid] ' + s.nome + ' falhou:', e.message); }
-            }
-            if (!resolvido) return { erro: '❌ Não consegui resolver esse link do TikTok.' };
+            const result = await resolverTikTok(url);
+
+// 🔑 Baixa um vídeo de link usando o MESMO fluxo do /s (YTDLP_BIN + cookies + scraper TikTok)
+async function baixarVideoDoLink(texto, responder) {
+    const matchLink = texto.match(/(https?:\/\/[^\s]+)/);
+    if (!matchLink) return { erro: '❌ Nenhum link encontrado.' };
+
+    let url = matchLink.shift();
+    const videoBaixado = path.join(__dirname, 'vid_in_' + Date.now() + '.mp4');
+    const cookiesArg = fs.existsSync(COOKIES_PATH) ? `--cookies "${COOKIES_PATH}"` : '';
+
+    // 🔑 TikTok: resolve com scrapr (link curto + fallback) e pega vídeo de maior qualidade
+    if (url.includes('tiktok.com')) {
+        try {
+            const result = await resolverTikTok(url);
+            const videoDownload = result.downloads
+                .filter(d => d.type === 'video')
+                .sort((a, b) => (parseInt(b.quality) || 0) - (parseInt(a.quality) || 0))[0];
+
+            if (!videoDownload) return { erro: '❌ Nenhum link de vídeo disponível nesse TikTok.' };
+            url = videoDownload.url;
+            console.log('[vid] TikTok resolvido:', url);
         } catch (e) {
-            console.log('[vid] erro scrapr:', e.message);
-            return { erro: '❌ Erro ao resolver link do TikTok.' };
+            console.log('[vid] erro resolverTikTok:', e.message);
+            return { erro: '❌ Não consegui resolver esse link do TikTok.' };
         }
     }
 
     url = url.replace(/\/photo\//, '/video/');
 
+    // 🔑 Cookies por domínio (igual ao /s)
     let cookiesParaUsar = cookiesArg;
     if (!cookiesParaUsar) {
         const cookieMap = {
@@ -288,7 +488,8 @@ async function baixarVideoDoLink(texto, responder) {
         if (fs.existsSync(cookiesPath)) cookiesParaUsar = `--cookies "${cookiesPath}"`;
     }
 
-    const cmdDownload = `${YTDLP_BIN} ${cookiesParaUsar} --ffmpeg-location /usr/bin/ffmpeg --no-playlist --socket-timeout 30 -f "mp4/best" --max-filesize 25M -o "${videoBaixado}" "${url}"`;
+    // 🔑 Comando IGUAL ao do /s (mesmo --ffmpeg-location, sem --no-playlist, sem --socket-timeout)
+    const cmdDownload = `${YTDLP_BIN} ${cookiesParaUsar} --ffmpeg-location "${__dirname}" -f "mp4/best" --max-filesize 25M -o "${videoBaixado}" "${url}"`;
     console.log('[vid] cmdDownload =', cmdDownload);
 
     await new Promise((resolve, reject) => exec(cmdDownload, { timeout: 50000 }, (err, stdout, stderr) => {

@@ -106,11 +106,11 @@ async function iniciarQuiz(sock, from, responder, materia = 'geral', nivel = '')
 
         const msgQuiz = '🧠 *' + tituloMateria + '* (30s)\n\n' +
             '❓ *' + dados.pergunta + '*\n\n' +
-            '🇦 *A)* ' + opcoes[0] + '\n' +
-            '🇧 *B)* ' + opcoes[1] + '\n' +
-            '🇨 *C)* ' + opcoes[2] + '\n' +
-            '🇩 *D)* ' + opcoes[3] + '\n\n' +
-            '👉 *Digite A, B, C ou D no chat (ou /parar)!*';
+            '🅰️ *A)* ' + opcoes[0] + '\n' +
+            '🅱️ *B)* ' + opcoes[1] + '\n' +
+            '🅲 *C)* ' + opcoes[2] + '\n' +
+            '🅳 *D)* ' + opcoes[3] + '\n\n' +
+            '👋 *Digite A, B, C ou D no chat (ou /parar)!*';
 
         await responder(msgQuiz);
     } catch (err) {
@@ -130,15 +130,55 @@ async function iniciarQuiz(sock, from, responder, materia = 'geral', nivel = '')
 
 function desenharForca(erros) {
     const estagios = [
-        '┏━━━┓\n┃   ┃\n┃\n┃\n┃\n┻━━━━',
-        '┏━━━┓\n┃   ┃\n┃   😵\n┃\n┃\n┻━━━━',
-        '┏━━━┓\n┃   ┃\n┃   😵\n┃   👕\n┃\n┻━━━━',
-        '┏━━━┓\n┃   ┃\n┃   😵\n┃  💪👕\n┃\n┻━━━━',
-        '┏━━━┓\n┃   ┃\n┃   😵\n┃  💪👕🤳\n┃\n┻━━━━',
-        '┏━━━┓\n┃   ┃\n┃   😵\n┃  💪👕🤳\n┃   🦵\n┻━━━━',
-        '┏━━━┓\n┃   ┃\n┃   💀\n┃  💪👕🤳\n┃   🦵🦵\n┻━━━━'
+        '┏━━━┓\n┃   ┃\n┃\n┃\n┃\n┻━━━┻',
+        '┏━━━┓\n┃   ┃\n┃   😰\n┃\n┃\n┻━━━┻',
+        '┏━━━┓\n┃   ┃\n┃   😰\n┃   👕\n┃\n┻━━━┻',
+        '┏━━━┓\n┃   ┃\n┃   😰\n┃  💪👕\n┃\n┻━━━┻',
+        '┏━━━┓\n┃   ┃\n┃   😰\n┃  💪👕🤳\n┃\n┻━━━┻',
+        '┏━━━┓\n┃   ┃\n┃   😰\n┃  💪👕🤳\n┃   🦵\n┻━━━┻',
+        '┏━━━┓\n┃   ┃\n┃   💀\n┃  💪👕🤳\n┃   🦵🦵\n┻━━━┻'
     ];
     return estagios[Math.min(erros, 6)];
+}
+
+// 🔑 Emoji fixo de "dica" — não entrega a resposta
+const EMOJI_DICA = '💡';
+
+// 🔑 Mapa de categoria → emoji (só o ícone da categoria, NÃO a resposta)
+const EMOJI_CATEGORIA = {
+    fruta: '🍎',
+    animal: '🐾',
+    profissao: '💼',
+    profissão: '💼',
+    pais: '🌍',
+    país: '🌍',
+    objeto: '📦',
+    comida: '🍽️',
+    esporte: '⚽',
+    cor: '🎨',
+    nome: '👤',
+    cidade: '🏙️',
+    bebida: '🥤',
+    roupa: '👕',
+    instrumento: '🎵',
+    planta: '🌱',
+    flor: '🌸',
+    corpo: '🫀',
+    natureza: '🌳',
+    transporte: '🚗',
+    filme: '🎬',
+    musica: '🎵',
+    música: '🎵',
+    livro: '📚'
+};
+
+function emojiDaCategoria(dica) {
+    if (!dica) return EMOJI_DICA;
+    const low = String(dica).toLowerCase();
+    for (const [chave, emoji] of Object.entries(EMOJI_CATEGORIA)) {
+        if (low.includes(chave)) return emoji;
+    }
+    return EMOJI_DICA;
 }
 
 async function iniciarForca(from, responder) {
@@ -146,17 +186,23 @@ async function iniciarForca(from, responder) {
 
     try {
         const historico = Array.from(usadasForca).slice(-20).join(', ');
-        const prompt = `Sorteie 1 palavra única (sem espaços e sem hífen, entre 4 e 11 letras) em português e sua categoria (ex: Fruta, Animal, Profissão, País, Objeto, Comida, Esporte). Não repita: [${historico}]. Retorne APENAS JSON: {"palavra": "ABACAXI", "dica": "🍎 Fruta"}`;
+        const prompt = `Sorteie 1 palavra única (sem espaços e sem hífen, entre 4 e 11 letras) em português e sua categoria (ex: Fruta, Animal, Profissão, País, Objeto, Comida, Esporte). Não repita: [${historico}]. Retorne APENAS JSON: {"palavra": "ABACAXI", "categoria": "Fruta"}`;
         const sorteio = await pedirIAJSON(prompt);
 
         const limpa = normalizar(sorteio.palavra).replace(/[^a-z]/g, '');
         usadasForca.add(limpa);
 
+        // 🔑 A "dica" agora é só a categoria (texto), com emoji fixo de dica
+        const categoria = sorteio.categoria || 'Geral';
+        const dicaTexto = 'Categoria: *' + categoria + '*';
+        const emojiDica = emojiDaCategoria(categoria);
+
         const oculta = Array(limpa.length).fill('_');
         partidasForca.set(from, {
             palavra: limpa,
             exibicao: sorteio.palavra.toUpperCase(),
-            dica: sorteio.dica,
+            dica: dicaTexto,
+            emojiDica,
             oculta,
             erros: 0,
             tentativas: []
@@ -164,10 +210,10 @@ async function iniciarForca(from, responder) {
 
         await responder(
             '🪢 *JOGO DA FORCA INICIADO!* 🪢\n\n' +
-            '💡 *Dica:* ' + sorteio.dica + '\n\n' +
+            emojiDica + ' *Dica:* ' + dicaTexto + '\n\n' +
             desenharForca(0) + '\n\n' +
             '📝 *Palavra:* `' + oculta.join(' ') + '` (' + limpa.length + ' letras)\n\n' +
-            '👉 *Digite 1 letra ou chute a palavra (ou /parar)!*'
+            '👋 *Digite 1 letra ou chute a palavra (ou /parar)!*'
         );
     } catch (err) {
         const motivo = err.response?.data?.error?.message || err.message;
@@ -176,7 +222,6 @@ async function iniciarForca(from, responder) {
         else await responder('❌ Erro ao sortear palavra. Tenta de novo.');
     }
 }
-
 async function iniciarStop(sock, from, responder) {
     if (partidasStop.has(from)) return responder('⚠️ Já tem Stop rolando! Envie suas 5 respostas separadas por vírgula (ou */parar*).');
 
@@ -215,6 +260,7 @@ async function iniciarStop(sock, from, responder) {
                     detalhes.push('❌ ' + nomesCats[i] + ': ' + (respUser || 'Vazio') + ' *(Desclassificado)*');
                 }
             }
+            if (pontos > 0) require('./extras').adicionarPontosJogos(jogador, pontos);
             placar += '👤 @' + jogador.split('@').shift() + ' — *' + pontos + ' pts*\n' + detalhes.join('\n') + '\n\n';
         }
 
@@ -227,7 +273,7 @@ async function iniciarStop(sock, from, responder) {
         '🔤 *LETRA SORTEADA:* [ *' + letra + '* ]\n' +
         '⏱️ *TEMPO:* 45 segundos!\n\n' +
         'Envie uma única mensagem com as 5 categorias separadas por vírgula:\n' +
-        '👉 *Nome, Animal, Cor, Fruta, País*\n\n' +
+        '👋 *Nome, Animal, Cor, Fruta, País*\n\n' +
         '*(Ex: Maria, Macaco, Marrom, Morango, México)*');
 }
 
@@ -243,6 +289,7 @@ async function verificarJogosChat(sock, msg, body, from, sender, PREFIXO) {
         if (chute === jogo.letraCerta) {
             clearTimeout(jogo.timer);
             partidasQuiz.delete(from);
+            require('./extras').adicionarPontosJogos(sender, 10);
             await responder('🎉 *ACERTOU!* @' + sender.split('@').shift() + ' marcou ponto!\n✅ Resposta: *' + jogo.letraCerta + ') ' + jogo.certaPt + '*', [sender]);
         } else {
             await responder('❌ @' + sender.split('@').shift() + ', a letra *' + chute + '* está errada!', [sender]);
@@ -254,18 +301,20 @@ async function verificarJogosChat(sock, msg, body, from, sender, PREFIXO) {
     if (partidasForca.has(from) && respForca.length > 0 && respForca.length <= 20) {
         const jogo = partidasForca.get(from);
         const palpite = normalizar(respForca).replace(/[^a-z]/g, '');
+        const dicaFormatada = jogo.emojiDica + ' *Dica:* ' + jogo.dica;
 
         if (palpite.length > 1) {
             if (palpite === jogo.palavra) {
                 partidasForca.delete(from);
+                require('./extras').adicionarPontosJogos(sender, 15);
                 await responder('🏆 *INCRÍVEL!* @' + sender.split('@').shift() + ' acertou a palavra inteira: *' + jogo.exibicao + '*!', [sender]);
             } else {
                 jogo.erros += 1;
                 if (jogo.erros >= 6) {
                     partidasForca.delete(from);
-                    await responder('💀 *ENFORCADO! FIM DE JOGO!*\n\n' + desenharForca(6) + '\n\n💡 *Dica:* ' + jogo.dica + '\n🔑 *A palavra era:* *' + jogo.exibicao + '*');
+                    await responder('💀 *ENFORCADO! FIM DE JOGO!*\n\n' + desenharForca(6) + '\n\n' + dicaFormatada + '\n🔑 *A palavra era:* *' + jogo.exibicao + '*');
                 } else {
-                    await responder('❌ Palavra errada! (' + jogo.erros + '/6 erros)\n💡 Dica: ' + jogo.dica + '\n\n' + desenharForca(jogo.erros) + '\n\n📝 Palavra: ' + jogo.oculta.join(' ') + '');
+                    await responder('❌ Palavra errada! (' + jogo.erros + '/6 erros)\n' + dicaFormatada + '\n\n' + desenharForca(jogo.erros) + '\n\n📝 Palavra: ' + jogo.oculta.join(' ') + '');
                 }
             }
             return true;
@@ -281,21 +330,23 @@ async function verificarJogosChat(sock, msg, body, from, sender, PREFIXO) {
             }
             if (!jogo.oculta.includes('_')) {
                 partidasForca.delete(from);
+                require('./extras').adicionarPontosJogos(sender, 15);
                 await responder('🎉 VITÓRIA NA FORCA! @' + sender.split('@').shift() + ' completou: ' + jogo.exibicao + '!', [sender]);
             } else {
-                await responder('✅ Boa! Tem a letra ' + palpite.toUpperCase() + '!\n💡 Dica: ' + jogo.dica + '\n\n' + desenharForca(jogo.erros) + '\n\n📝 Palavra: ' + jogo.oculta.join(' ') + '\n🔤 Usadas: ' + jogo.tentativas.join(', ').toUpperCase());
+                await responder('✅ Boa! Tem a letra ' + palpite.toUpperCase() + '!\n' + dicaFormatada + '\n\n' + desenharForca(jogo.erros) + '\n\n📝 Palavra: ' + jogo.oculta.join(' ') + '\n🔤 Usadas: ' + jogo.tentativas.join(', ').toUpperCase());
             }
         } else {
             jogo.erros += 1;
             if (jogo.erros >= 6) {
                 partidasForca.delete(from);
-                await responder('💀 ENFORCADO! FIM DE JOGO!\n\n' + desenharForca(6) + '\n\n💡 Dica: ' + jogo.dica + '\n🔑 A palavra era: ' + jogo.exibicao + '');
+                await responder('💀 ENFORCADO! FIM DE JOGO!\n\n' + desenharForca(6) + '\n\n' + dicaFormatada + '\n🔑 A palavra era: ' + jogo.exibicao + '');
             } else {
-                await responder('❌ Não tem a letra ' + palpite.toUpperCase() + '! (' + jogo.erros + '/6 erros)\n💡 Dica: ' + jogo.dica + '\n\n' + desenharForca(jogo.erros) + '\n\n📝 Palavra: ' + jogo.oculta.join(' ') + '\n🔤 Usadas: ' + jogo.tentativas.join(', ').toUpperCase());
+                await responder('❌ Não tem a letra ' + palpite.toUpperCase() + '! (' + jogo.erros + '/6 erros)\n' + dicaFormatada + '\n\n' + desenharForca(jogo.erros) + '\n\n📝 Palavra: ' + jogo.oculta.join(' ') + '\n🔤 Usadas: ' + jogo.tentativas.join(', ').toUpperCase());
             }
         }
         return true;
     }
+
     if (partidasStop.has(from) && (textoLimpo.includes(',') || textoLimpo.includes(';'))) {
         const jogo = partidasStop.get(from);
         const itens = textoLimpo.split(/[,;]/).map(s => s.trim()).filter(Boolean);

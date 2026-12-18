@@ -85,15 +85,19 @@ function getUser(jid, grupoId = null) {
     return u;
 }
 
+// 🔑 Salva o nick (pushName). Ignora vazio e ignora número puro.
 function setNome(jid, nome) {
-    if (!nome) return;
     const u = getUser(jid);
-    if (u.nome !== nome) { u.nome = nome; salvar(); }
+    const nomeLimpo = (nome || '').toString().trim();
+    if (nomeLimpo && !/^\d+$/.test(nomeLimpo) && u.nome !== nomeLimpo) {
+        u.nome = nomeLimpo;
+        salvar();
+    }
 }
 
 function getNome(jid) {
     const u = getUser(jid);
-    return u.nome || normalizarJid(jid);
+    return (u.nome && !/^\d+$/.test(u.nome)) ? u.nome : 'Anônimo';
 }
 
 function addCarteira(jid, valor) {
@@ -312,6 +316,7 @@ function corridaCavalo(jid, aposta = 0) {
     }
 }
 
+// 🔑 Top da economia: filtra por grupo, usa o nick (não o número), fallback Anônimo
 function getTop(limite = 10, grupoId = null) {
     const lista = [];
     for (const [chave, u] of Object.entries(dados.usuarios)) {
@@ -319,7 +324,7 @@ function getTop(limite = 10, grupoId = null) {
         const total = u.carteira + u.banco;
         if (total > 0) lista.push({
             jid: chave,
-            nome: u.nome || chave,
+            nome: (u.nome && !/^\d+$/.test(u.nome)) ? u.nome : 'Anônimo',
             total,
             carteira: u.carteira,
             banco: u.banco

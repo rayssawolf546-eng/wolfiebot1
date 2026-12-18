@@ -48,6 +48,7 @@ function resolverChave(jid) {
     if (!k) return '';
     return mapaJid[k] || k;
 }
+
 // 🔑 Cooldown individual por comando (em milissegundos)
 const COOLDOWNS = {
     work: 10 * 60 * 1000,      // 10 minutos
@@ -56,14 +57,16 @@ const COOLDOWNS = {
     rob: 20 * 60 * 1000,       // 20 minutos
     cockfight: 5 * 60 * 1000,  // 5 minutos
     hr: 5 * 60 * 1000,         // 5 minutos
-    ba: 30 * 60 * 1000,        // 30 minutos 
+    ba: 30 * 60 * 1000,        // 30 minutos
     ga: 15 * 60 * 1000         // 15 minutos
 };
 
-function getUser(jid) {
-    const chave = resolverChave(jid);   // 👈 AQUI, resolverChave em vez de normalizarJid
+function getUser(jid, grupoId = null) {
+    const chave = resolverChave(jid);
     if (!dados.usuarios[chave]) {
         dados.usuarios[chave] = {
+            nome: '',
+            grupo: grupoId || '',
             carteira: 0,
             banco: 0,
             itens: {},
@@ -76,9 +79,21 @@ function getUser(jid) {
         salvar();
     }
     const u = dados.usuarios[chave];
+    if (grupoId && u.grupo !== grupoId) { u.grupo = grupoId; salvar(); }
     if (!u.itens) u.itens = {};
     if (!u.cooldowns) u.cooldowns = {};
     return u;
+}
+
+function setNome(jid, nome) {
+    if (!nome) return;
+    const u = getUser(jid);
+    if (u.nome !== nome) { u.nome = nome; salvar(); }
+}
+
+function getNome(jid) {
+    const u = getUser(jid);
+    return u.nome || normalizarJid(jid);
 }
 
 function addCarteira(jid, valor) {
@@ -226,7 +241,7 @@ function roubar(ladraoJid, vitimaJid) {
     const sucesso = Math.random() < 0.6;
     if (!sucesso) {
         const multa = Math.floor(Math.random() * 200) + 50;
-ladrao.carteira -= multa;
+        ladrao.carteira -= multa;
         setarCooldown(ladraoJid, 'rob');
         salvar();
         return { ok: true, sucesso: false, multa };
@@ -297,15 +312,23 @@ function corridaCavalo(jid, aposta = 0) {
     }
 }
 
-function getTop(limite = 10) {
+function getTop(limite = 10, grupoId = null) {
     const lista = [];
     for (const [chave, u] of Object.entries(dados.usuarios)) {
+        if (grupoId && u.grupo !== grupoId) continue;
         const total = u.carteira + u.banco;
-        if (total > 0) lista.push({ jid: chave, total, carteira: u.carteira, banco: u.banco });
+        if (total > 0) lista.push({
+            jid: chave,
+            nome: u.nome || chave,
+            total,
+            carteira: u.carteira,
+            banco: u.banco
+        });
     }
     lista.sort((a, b) => b.total - a.total);
     return lista.slice(0, limite);
 }
+
 // 🔒 Sistema de prisão por chat (grupo)
 function prender(jid, motivo, horas = 3, chatId = null) {
     const chave = resolverChave(jid);
@@ -369,11 +392,12 @@ function valorFianca(jid, chatId = null) {
     const proporcao = Math.min(1, tempo.restante / (3 * 3600000));
     const valor = Math.floor(base + (max - base) * proporcao);
     return Math.min(valor, max);
-    }
-
+}
 
 module.exports = {
     getUser,
+    setNome,
+    getNome,
     addCarteira,
     addBanco,
     getCarteira,

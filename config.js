@@ -23,12 +23,14 @@ function getChatConfig(chatId) {
         bancoChats[chatId] = {
             bot: true,
             jogos: true,
+            perso: '',
             brincadeiras: true,
             antiapagar: false,
             antieditar: false,
             boasvindas: false,
             saida: false,
             wolfieIA: false,
+            filtro: false,
             mutados: [],
             blacklist: [],
             msgBoasVindas: '🐺 *Bem-vindo(a) ao {grupo}!*\nOlá {user}, leia as regras e divirta-se!',
@@ -43,6 +45,7 @@ function getChatConfig(chatId) {
     if (!cfg.blacklist) cfg.blacklist = [];
     if (cfg.perso === undefined) cfg.perso = '';
     if (cfg.poly === undefined) cfg.poly = false;
+    if (cfg.filtro === undefined) cfg.filtro = false;
     return cfg;
 }
 

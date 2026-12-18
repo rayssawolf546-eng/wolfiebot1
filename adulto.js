@@ -424,10 +424,10 @@ async function processarAdulto(ctx) {
 
     const g = grupo(ctx.grupoId);
 
-    if (cmd === '18') {
-        if (arg === 'on') { g.ativo = true; salvar(); return { tratado: true, texto: '🔥 modo adulto ligado. /help18 pra ver os comandos' }; }
-        if (arg === 'off') { g.ativo = false; salvar(); return { tratado: true, texto: '💤 modo adulto desligado' }; }
-        g.ativo = !g.ativo; salvar();
+       if (cmd === '18') {
+        if (arg === 'on') { g.ativo = true; gravarAgora(); return { tratado: true, texto: '🔥 modo adulto ligado. /help18 pra ver os comandos' }; }
+        if (arg === 'off') { g.ativo = false; gravarAgora(); return { tratado: true, texto: '💤 modo adulto desligado' }; }
+        g.ativo = !g.ativo; gravarAgora();
         return { tratado: true, texto: g.ativo ? '🔥 ligado. vai, escolhe alguém' : '💤 desligado' };
     }
 
@@ -606,7 +606,8 @@ async function responderAdulto(from, nome, texto) {
     if (ehEco(texto)) return null;
     if (estaBloqueado()) return null;
     const g = grupo(from);
+    if (!g.ativo) return null;   // 🔑 checa o ativo do grupo (não só o do dados18 em memória)
     return gerar(from, nome, texto, g.nivel);
 }
 
-module.exports = { processarAdulto, responderAdulto, estaAtivo, tratarAdulto, MSG_SEM_ADMIN };
+module.exports = { processarAdulto, responderAdulto, estaAtivo, tratarAdulto, MSG_SEM_ADMIN, gravarAgora };

@@ -36,7 +36,8 @@ RUN npm install akinator-client --no-audit --no-fund \
     && node -e "require('akinator-client'); console.log('✅ akinator-client OK')"
 
 # 🔑 Instala color-name-list (sem verificação — a versão 14.86.0 tem bug no UMD)
-RUN npm install color-name-list --no-audit --no-fund
+RUN npm install color-name-list --no-audit --no-fund \
+    && node -e "require('color-name-list'); console.log('✅ color-name-list OK')"
 
 COPY . .
 

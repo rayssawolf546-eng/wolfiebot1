@@ -37,7 +37,7 @@ RUN npm install akinator-client --no-audit --no-fund \
 
 # 🔑 Instala color-name-list e verifica a API oficial (importação nomeada)
 RUN npm install color-name-list@14.86.0 --no-audit --no-fund \
-    && node -e "const { colornames } = require('color-name-list'); console.log('✅ color-name-list OK:', colornames.length, 'cores')"
+    && node -e "const colornames = require('color-name-list'); console.log('✅ color-name-list OK:', colornames.length, 'cores')"
 
 COPY . .
 

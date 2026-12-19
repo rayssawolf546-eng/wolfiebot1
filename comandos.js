@@ -1196,128 +1196,109 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             await executarPlay(sock, from, msg, args.join(' '), responder);
             break;
 
-async function executarSticker(sock, from, msg, inputPath, responder, posicao = 'inicio', duracao = 20) {
-    const DURACAO_FIXA = 20;
+        case 's':
+        case 'sticker': {
+            const quoted = msg.message.extendedTextMessage?.contextInfo?.quotedMessage;
+            const targetMsg = quoted ? { message: quoted } : msg;
+            const isImage = targetMsg.message?.imageMessage;
+            const isVideo = targetMsg.message?.videoMessage;
+            const isSticker = targetMsg.message?.stickerMessage;
+            const matchLink = texto.match(/(https?:\/\/[^\s]+)/);
 
-    try {
-        // Verifica se tem áudio
-        let temAudio = false;
-        try {
-            const { stdout } = await execAsync(
-                `${FFPROBE_BIN} -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "${inputPath}"`,
-                { timeout: 15000 }
-            );
-            temAudio = stdout.toString().trim().includes('audio');
-        } catch (e) {
-            temAudio = false;
-        }
+            let inputPath = null;
+            const tempFiles = [];
 
-        // Calcula startTime
-        let startTime = 0;
-        if (posicao === 'meio' || posicao === 'fim') {
             try {
-                const { stdout } = await execAsync(
-                    `${FFPROBE_BIN} -v error -show_entries format=duration -of csv=p=0 "${inputPath}"`,
-                    { timeout: 15000 }
-                );
-                const duracaoTotal = parseFloat(stdout.toString().trim()) || 0;
-                if (posicao === 'meio' && duracaoTotal > 0) {
-                    startTime = Math.max(0, Math.floor(duracaoTotal / 2) - Math.floor(DURACAO_FIXA / 2));
-                } else if (posicao === 'fim' && duracaoTotal > 0) {
-                    startTime = Math.max(0, Math.floor(duracaoTotal - DURACAO_FIXA));
+                if (isImage || isVideo) {
+                    await responder('🎨 Criando figurinha...');
+                    const buffer = await downloadMediaMessage(targetMsg, 'buffer', {});
+                    const ext = isVideo ? '.mp4' : '.jpg';
+                    inputPath = path.join(__dirname, 'stk_in_' + Date.now() + ext);
+                    fs.writeFileSync(inputPath, buffer);
+                    tempFiles.push(inputPath);
+                } else if (isSticker) {
+                    await responder('🎨 Convertendo figurinha...');
+                    const buffer = await downloadMediaMessage(targetMsg, 'buffer', {});
+                    inputPath = path.join(__dirname, 'stk_in_' + Date.now() + '.webp');
+                    fs.writeFileSync(inputPath, buffer);
+                    tempFiles.push(inputPath);
+                } else if (matchLink) {
+                    await responder('🎨 Baixando mídia do link...');
+                    const { baixarVideoDoLink } = require('./funcoes_midia');
+                    const baixou = await baixarVideoDoLink(texto, responder);
+                    if (baixou.erro) return responder(baixou.erro);
+                    inputPath = baixou.path;
+                    tempFiles.push(inputPath);
+                } else {
+                    return responder('❌ Responda uma foto/vídeo/figurinha ou mande */s [link]* para criar a figurinha!');
                 }
-            } catch (e) { startTime = 0; }
-        }
 
-        // Corta o vídeo
-        const videoCortado = path.join(__dirname, 'corte_' + Date.now() + '.mp4');
-        await execAsync(
-            `${FFMPEG_BIN} -y -ss ${startTime} -i "${inputPath}" -t ${DURACAO_FIXA} -c copy "${videoCortado}"`,
-            { timeout: 30000 }
-        );
+                if (!inputPath || !fs.existsSync(inputPath)) return responder('❌ Não consegui obter o arquivo.');
 
-        if (temAudio) {
-            await responder(`🎬🔊 Criando figurinha com som (${posicao}, ${DURACAO_FIXA}s)...`);
-            try {
-                const { sendSoundSticker } = await import('wa-sound-sticker');
-                await sendSoundSticker(sock, from, {
-                    filePath: videoCortado,
-                    useVideoAudio: true,
-                    fit: 'cover',
-                    packName: 'WolfieBot',
-                    publisher: 'WolfieBot',
-                });
+                // 🔑 CHAMA a função já importada de funcoes_midia.js
+                await executarSticker(sock, from, msg, inputPath, responder, 'inicio', 20);
+
             } catch (e) {
-                console.log('[sticker] sendSoundSticker falhou:', e.message);
-                const result = await StickEngine.create(fs.readFileSync(videoCortado), { fit: 'cover' });
-                await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
+                console.log('[sticker] erro:', e.message);
+                await responder('❌ Erro ao criar figurinha: ' + e.message);
+            } finally {
+                for (const f of tempFiles) {
+                    if (fs.existsSync(f)) { try { fs.unlinkSync(f); } catch {} }
+                }
             }
-        } else {
-            await responder(`🎬 Criando figurinha (${posicao}, ${DURACAO_FIXA}s)...`);
-            const result = await StickEngine.create(fs.readFileSync(videoCortado), {
-                fit: 'cover', fps: 15, startTime: 0, maxDuration: DURACAO_FIXA
-            });
-            await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
+            break;
         }
 
-        if (fs.existsSync(videoCortado)) fs.unlinkSync(videoCortado);
-    } catch (e) {
-        console.log('[sticker] erro geral:', e.message);
-        await responder('❌ Falha ao processar o vídeo.');
-    }
-}
+        case 'vid':
+        case 'video': {
+            const quoted = msg.message.extendedTextMessage?.contextInfo?.quotedMessage;
+            const targetMsg = quoted ? { message: quoted } : msg;
+            const isSticker = targetMsg.message?.stickerMessage;
+            const matchLink = texto.match(/(https?:\/\/[^\s]+)/);
+            let inputPath = null;
+            const tempDir = path.join(__dirname, 'vid_frames_' + Date.now());
 
-case 'vid':
-case 'video': {
-  const quoted = msg.message.extendedTextMessage?.contextInfo?.quotedMessage;
-  const targetMsg = quoted ? { message: quoted } : msg;
-  const isSticker = targetMsg.message?.stickerMessage;
-  const matchLink = texto.match(/(https?:\/\/[^\s]+)/);
-  let inputPath = null;
-  const tempDir = path.join(__dirname, 'vid_frames_' + Date.now());
+            try {
+                if (isSticker) {
+                    await responder('🎬 Convertendo figurinha em vídeo...');
+                    const buffer = await downloadMediaMessage(targetMsg, 'buffer', {});
+                    inputPath = path.join(__dirname, 'vid_in_' + Date.now() + '.webp');
+                    fs.writeFileSync(inputPath, buffer);
+                } else if (matchLink) {
+                    await responder('🎬 Baixando mídia do link...');
+                    const { baixarVideoDoLink } = require('./funcoes_midia');
+                    const baixou = await baixarVideoDoLink(texto, responder);
+                    if (baixou.erro) return responder(baixou.erro);
+                    inputPath = baixou.path;
+                } else {
+                    return responder('❌ Responda uma figurinha ou mande */vid [link]* para converter em vídeo!');
+                }
 
-  try {
-    if (isSticker) {
-      await responder('🎬 Convertendo figurinha em vídeo...');
-      const buffer = await downloadMediaMessage(targetMsg, 'buffer', {});
-      inputPath = path.join(__dirname, 'vid_in_' + Date.now() + '.webp');
-      fs.writeFileSync(inputPath, buffer);
-    } else if (matchLink) {
-      await responder('🎬 Baixando mídia do link...');
-      const { baixarVideoDoLink } = require('./funcoes_midia');
-      const baixou = await baixarVideoDoLink(texto, responder);
-      if (baixou.erro) return responder(baixou.erro);
-      inputPath = baixou.path;
-    } else {
-      return responder('❌ Responda uma figurinha ou mande */vid [link]* para converter em vídeo!');
-    }
+                if (!fs.existsSync(inputPath)) return responder('❌ Não consegui obter o arquivo.');
 
-    if (!fs.existsSync(inputPath)) return responder('❌ Não consegui obter o arquivo.');
+                const outPath = path.join(__dirname, 'vid_out_' + Date.now() + '.mp4');
+                const ffmpegBin = 'ffmpeg';
+                const cmdVid = `${ffmpegBin} -y -i "${inputPath}" -c:v libx264 -pix_fmt yuv420p -movflags +faststart -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" "${outPath}"`;
+                await new Promise((resolve, reject) => exec(cmdVid, { timeout: 40000 }, (err) => err ? reject(err) : resolve()));
 
-    const outPath = path.join(__dirname, 'vid_out_' + Date.now() + '.mp4');
-    const ffmpegBin = 'ffmpeg';
-    const cmdVid = `${ffmpegBin} -y -i "${inputPath}" -c:v libx264 -pix_fmt yuv420p -movflags +faststart -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" "${outPath}"`;
-    await new Promise((resolve, reject) => exec(cmdVid, { timeout: 40000 }, (err) => err ? reject(err) : resolve()));
+                if (!fs.existsSync(outPath)) return responder('❌ Falha ao converter.');
 
-    if (!fs.existsSync(outPath)) return responder('❌ Falha ao converter.');
+                await sock.sendMessage(from, {
+                    video: fs.readFileSync(outPath),
+                    caption: '🎬 Vídeo convertido!'
+                }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
 
-    await sock.sendMessage(from, {
-      video: fs.readFileSync(outPath),
-      caption: '🎬 Vídeo convertido!'
-    }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
-
-  } catch (e) {
-    console.log('[vid] erro:', e.message);
-    await responder('❌ Erro ao converter: ' + e.message);
-  } finally {
-    if (inputPath && fs.existsSync(inputPath)) { try { fs.unlinkSync(inputPath); } catch {} }
-    if (fs.existsSync(tempDir)) { try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch {} }
-    const outFiles = fs.readdirSync(__dirname).filter(f => f.startsWith('vid_out_') && f.endsWith('.mp4'));
-    for (const f of outFiles) { try { fs.unlinkSync(path.join(__dirname, f)); } catch {} }
-  }
-  break;
-}
-
+            } catch (e) {
+                console.log('[vid] erro:', e.message);
+                await responder('❌ Erro ao converter: ' + e.message);
+            } finally {
+                if (inputPath && fs.existsSync(inputPath)) { try { fs.unlinkSync(inputPath); } catch {} }
+                if (fs.existsSync(tempDir)) { try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch {} }
+                const outFiles = fs.readdirSync(__dirname).filter(f => f.startsWith('vid_out_') && f.endsWith('.mp4'));
+                for (const f of outFiles) { try { fs.unlinkSync(path.join(__dirname, f)); } catch {} }
+            }
+            break;
+        }
         case 'audios': {
             const p = path.join(__dirname, 'audios');
             if (!fs.existsSync(p)) fs.mkdirSync(p);
@@ -1732,235 +1713,148 @@ case 'video': {
             await responder('💔 @' + normalizarId(sender) + ' recusou o pedido de @' + normalizarId(res.de) + '...', [sender, res.de]);
             break;
         }
-
-        case 'cc':
-        case 'cleancasais': {
-            const ehDono = msg?.key?.fromMe
-                || normalizarId(sender) === MEU_NUMERO
-                || await verificarSeEhAdm(sock, from, sender, msg, MEU_NUMERO);
-            if (!ehDono) return responder('❌ Esse comando é restrito ao dono do bot.');
-            if (!isGroup) return responder('❌ Use esse comando dentro de um grupo.');
-            let membros = null;
-            try {
-                const meta = await sock.groupMetadata(from);
-                membros = new Set(meta.participants.map(p => normalizarId(p.id)));
-                for (const p of meta.participants) {
-                    if (p.jid) membros.add(normalizarId(p.jid));
-                    if (p.lid) membros.add(normalizarId(p.lid));
-                    if (p.phoneNumber) membros.add(p.phoneNumber.replace(/[^0-9]/g, ''));
-                }
-            } catch (e) { console.log('[cc] erro ao buscar membros:', e.message); return responder('❌ Não consegui buscar os membros do grupo.'); }
-            if (typeof extras.removerCasal !== 'function') return responder('❌ A função de remover casal não existe no extras.js. Me chama pra ajustar.');
-            const casais = extras.getCasais() || [];
-            let removidos = 0;
-            for (const c of casais) {
-                const noGrupo = membros.has(normalizarId(c.jid)) || membros.has(normalizarId(c.conjuge));
-                if (!noGrupo) continue;
-                try { extras.removerCasal(c.jid); extras.removerCasal(c.conjuge); removidos++; } catch (e) { console.log('[cc] erro ao remover casal:', e.message); }
-            }
-            if (removidos === 0) return responder('ℹ️ Não havia casais deste grupo para limpar.');
-            return responder('🧹 *Casais do grupo limpos!* Removidos: *' + removidos + '*');
-        }
-
-        case 'casais':
-        case 'couples': {
-            if (!isGroup) return responder('❌ Só em grupos.');
-            const casaisBrutos = extras.getCasais() || [];
-            if (casaisBrutos.length === 0) return responder('💔 Não há casais neste grupo ainda! Use */casar @pessoa* para começar.');
-            let membros = null;
-            try {
-                const meta = await sock.groupMetadata(from);
-                membros = new Set(meta.participants.map(p => normalizarId(p.id)));
-                for (const p of meta.participants) {
-                    if (p.jid) membros.add(normalizarId(p.jid));
-                    if (p.lid) membros.add(normalizarId(p.lid));
-                    if (p.phoneNumber) membros.add(p.phoneNumber.replace(/[^0-9]/g, ''));
-                }
-            } catch (e) { console.log('[casais] erro ao buscar membros:', e.message); }
-            const casais = [];
-            const vistos = new Set();
-            for (const c of casaisBrutos) {
-                const aKey = normalizarId(c.jid);
-                const bKey = normalizarId(c.conjuge);
-                if (!aKey || !bKey) continue;
-                if (vistos.has(aKey) || vistos.has(bKey)) continue;
-                let aPerfil, bPerfil;
-                try { aPerfil = extras.getPerfil(c.jid); bPerfil = extras.getPerfil(c.conjuge); } catch { continue; }
-                if (!aPerfil || !bPerfil) continue;
-                if (!aPerfil.casadoCom || !bPerfil.casadoCom) continue;
-                if (normalizarId(aPerfil.casadoCom) !== bKey) continue;
-                if (normalizarId(bPerfil.casadoCom) !== aKey) continue;
-                if (membros && !membros.has(aKey) && !membros.has(bKey)) continue;
-                vistos.add(aKey); vistos.add(bKey);
-                casais.push(c);
-            }
-            if (casais.length === 0) return responder('💔 Não há casais neste grupo ainda! Use */casar @pessoa* para começar.');
-            let textoC = '💍 *CASAIS DO GRUPO*\n\n';
+        case 'casais': {
+            const lista = extras.listarCasais();
+            if (!lista || lista.length === 0) return responder('💔 Não há casais registrados neste grupo ainda.');
+            const txt = lista.map((c, i) => (i + 1) + '. @' + normalizarId(c.a) + ' ❤️ @' + normalizarId(c.b)).join('\n');
             const mencoes = [];
-            casais.forEach((c, i) => {
-                const desde = extras.getCasamentoDesde(c.jid);
-                let tempoTexto = '0d 0h 0m juntos';
-                if (desde) {
-                    const diff = Date.now() - desde;
-                    const dias = Math.floor(diff / 86400000);
-                    const horas = Math.floor((diff % 86400000) / 3600000);
-                    const minutos = Math.floor((diff % 3600000) / 60000);
-                    tempoTexto = dias + 'd ' + horas + 'h ' + minutos + 'm juntos';
-                }
-                textoC += (i + 1) + '. @' + normalizarId(c.jid) + ' 💞 @' + normalizarId(c.conjuge) + ' — *' + tempoTexto + '*\n';
-                mencoes.push(c.jid, c.conjuge);
-            });
-            await responder(textoC, mencoes);
-            break;
-        }
-        case 'rank':
-        case 'ranking': {
-            const sub = args[0]?.toLowerCase();
-
-            if (sub === 'ativos' || sub === 'mensagens' || sub === 'msg') {
-                if (!isGroup) return responder('❌ Só em grupos.');
-                const top = extras.getTopAtivos(from, 10);
-                if (!top || top.length === 0) return responder('🏆 Ninguém mandou mensagem ainda neste grupo!');
-                let textoA = '🏆 *TOP 10 MAIS ATIVOS DO GRUPO*\n\n';
-                const mencoes = [];
-                top.forEach((item, i) => {
-                    const medalha = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1) + '.';
-                    const num = normalizarId(item.jid);
-                    const nick = item.nome || num;
-                    textoA += medalha + ' @' + num + ' (*' + nick + '*) — ' + item.count + ' msgs\n';
-                    mencoes.push(item.jid);
-                });
-                return responder(textoA, mencoes);
-            }
-
-            if (sub === 'jogos' || sub === 'games') {
-                let top = extras.getTopJogos(10);
-                if (isGroup) {
-                    try {
-                        const meta = await sock.groupMetadata(from);
-                        const permitidos = new Set(meta.participants.map(p => normalizarId(p.id)));
-                        top = top.filter(t => permitidos.has(normalizarId(t.jid)));
-                    } catch {}
-                }
-                if (top.length === 0) return responder('🏆 Ninguém do grupo tem pontos em jogos ainda! Jogue para aparecer aqui.');
-                let textoR = '🏆 *TOP 10 - JOGOS*\n\n';
-                top.forEach((item, i) => {
-                    const medalha = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1) + '.';
-                    textoR += medalha + ' @' + normalizarId(item.jid) + ' — *' + item.pontos + ' pts*\n';
-                });
-                const mencoes = top.map(t => t.jid);
-                return responder(textoR, mencoes);
-            }
-
-            const tiposValidos = ['lindo', 'gostoso', 'gado', 'corno', 'depressivo', 'fiel', 'traidor', 'broxa'];
-            if (!sub || !tiposValidos.includes(sub)) {
-                return responder('❌ Use: */rank jogos* ou */rank lindo* (lindo, gostoso, gado, corno, depressivo, fiel, traidor, broxa)');
-            }
-
-            const jids = new Set();
-            if (isGroup) {
-                try {
-                    const meta = await sock.groupMetadata(from);
-                    for (const p of meta.participants) { if (p.id) jids.add(p.id); }
-                } catch (e) { console.log('[rank] erro ao buscar membros:', e.message); }
-            } else {
-                jids.add(sender);
-            }
-            if (jids.size === 0) return responder('🏆 Ninguém disponível para o ranking de *' + sub + '* ainda.');
-
-            const lista = Array.from(jids).map(jid => {
-                const pct = extras.gerarPorcentagem(jid, sub);
-                return { jid, pct };
-            }).sort((a, b) => b.pct - a.pct).slice(0, 10);
-
-            let textoR = '🏆 *TOP 10 - ' + sub.toUpperCase() + '*\n\n';
-            lista.forEach((item, i) => {
-                const medalha = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1) + '.';
-                textoR += medalha + ' @' + normalizarId(item.jid) + ' — *' + item.pct + '% ' + sub + '*\n';
-            });
-            const mencoes = lista.map(t => t.jid);
-            return responder(textoR, mencoes);
-        }
-
-        case 'buy':
-        case 'comprar': {
-            const itemId = args[0]?.toLowerCase();
-            const qtd = parseInt(args[1]) || 1;
-            if (!itemId) return responder('❌ Use: */buy chicken* (ou /buy chicken 2)');
-            const res = eco.comprarItem(sender, itemId, qtd);
-            if (res.erro) return responder('❌ ' + res.erro);
-            await responder('🛒 Você comprou *' + res.qtd + 'x ' + res.item.nome + '* por *' + res.total + ' moedas*!');
+            for (const c of lista) { mencoes.push(c.a, c.b); }
+            await responder('💑 *CASAIS DO GRUPO*\n\n' + txt, mencoes);
             break;
         }
 
-        case 'cockfight':
-        case 'cf': {
-            const aposta = parseInt(args[0]);
-            if (!aposta) return responder('❌ Use: */cockfight 100* (valor da aposta)');
-            const res = eco.cockfight(sender, aposta);
-            if (res.erro) return responder('❌ ' + res.erro);
-            if (res.vitoria) await responder('🐔 *VITÓRIA!* Seu galo venceu! Você ganhou *' + res.ganho + ' moedas*!');
-            else {
-                const frasesDerrota = [
-                    '🐔 Seu galo lutou até a morte e perdeu! Você perdeu *' + res.perda + ' moedas* e sua galinha.',
-                    '🐔 Seu galo ficou com medo e fugiu! Você perdeu *' + res.perda + ' moedas* e sua galinha.',
-                    '🐔 Seu galo foi nocauteado! Você perdeu *' + res.perda + ' moedas* e sua galinha.',
-                    '🐔 Seu galo desistiu no meio da luta! Você perdeu *' + res.perda + ' moedas* e sua galinha.',
-                    '🐔 Seu galo apanhou feio e não resistiu! Você perdeu *' + res.perda + ' moedas* e sua galinha.',
-                    '🐔 Seu galo correu pra longe! Você perdeu *' + res.perda + ' moedas* e sua galinha.'
-                ];
-                await responder(frasesDerrota[Math.floor(Math.random() * frasesDerrota.length)]);
+        case 'rank': {
+            const tipo = args[0]?.toLowerCase() || 'jogos';
+            if (tipo === 'ativos') {
+                const top = extras.getRankAtivos(from, 10);
+                if (!top || top.length === 0) return responder('📊 Ninguém mandou mensagem suficiente ainda.');
+                const txt = top.map((u, i) => (i + 1) + '. @' + normalizarId(u.id) + ' — ' + u.count + ' msgs').join('\n');
+                await responder('🏆 *TOP 10 MAIS ATIVOS*\n\n' + txt, top.map(u => u.id));
+                break;
             }
+            if (tipo === 'jogos') {
+                const top = extras.getRankJogos(10);
+                if (!top || top.length === 0) return responder('🎮 Ninguém pontuou em jogos ainda.');
+                const txt = top.map((u, i) => (i + 1) + '. @' + normalizarId(u.id) + ' — ' + u.pontos + ' pts').join('\n');
+                await responder('🏆 *TOP 10 JOGOS*\n\n' + txt, top.map(u => u.id));
+                break;
+            }
+            const top = extras.getRankTipo(tipo, 10);
+            if (!top || top.length === 0) return responder('❌ Nenhum rank encontrado para "' + tipo + '".');
+            const txt = top.map((u, i) => (i + 1) + '. @' + normalizarId(u.id) + ' — ' + u.porcentagem + '%').join('\n');
+            await responder('🏆 *RANK ' + tipo.toUpperCase() + '*\n\n' + txt, top.map(u => u.id));
             break;
         }
 
-        case 'hr':
-        case 'horse':
-        case 'corrida':
-        case 'cavalo': {
-            const aposta = parseInt(args[0]) || 0;
-            const res = eco.corridaCavalo(sender, aposta);
-            if (res.erro) return responder('❌ ' + res.erro);
-            const nomes = ['🐎 Cavalo 1 (seu)', '🐎 Cavalo 2', '🐎 Cavalo 3', '🐎 Cavalo 4', '🐎 Cavalo 5', '🐎 Cavalo 6'];
-            let pista = '🏁 *CORRIDA DE CAVALOS* 🏁\n\n';
-            for (let i = 1; i <= 6; i++) {
-                const pos = i === res.cavaloVencedor ? '🏆' : '  ';
-                pista += nomes[i - 1] + ' ' + pos + (i === res.cavaloVencedor ? ' (VENCEDOR)' : '') + '\n';
-            }
-            pista += '\n';
-            if (res.venceu) {
-                pista += '🎉 *SEU CAVALO VENCEU!* 🎉\n';
-                if (aposta > 0) pista += '💰 Você apostou *' + aposta + ' moedas* e ganhou *' + res.premio + ' moedas* (3x)!';
-                else pista += '🐎 Seu cavalo cruzou a linha primeiro!';
-            } else {
-                const frasesCavalo = [
-                    '😞 *SEU CAVALO PERDEU E FUGIU!*\nO vencedor foi o Cavalo ' + res.cavaloVencedor + '.\n',
-                    '😞 *SEU CAVALO TROPEÇOU E CAIU!*\nO vencedor foi o Cavalo ' + res.cavaloVencedor + '.\n',
-                    '😞 *SEU CAVALO DESISTIU DA CORRIDA!*\nO vencedor foi o Cavalo ' + res.cavaloVencedor + '.\n',
-                    '😞 *SEU CAVALO FICOU COM MEDO E PAROU!*\nO vencedor foi o Cavalo ' + res.cavaloVencedor + '.\n',
-                    '😞 *SEU CAVALO FOI ULTRAPASSADO!*\nO vencedor foi o Cavalo ' + res.cavaloVencedor + '.\n'
-                ];
-                pista += frasesCavalo[Math.floor(Math.random() * frasesCavalo.length)];
-                if (aposta > 0) pista += '💸 Você perdeu *' + res.perda + ' moedas* e seu cavalo.';
-                else pista += '🐎 Tente de novo na próxima!';
-            }
-            await responder(pista);
+        case 'rankeco':
+        case 'leaderboard':
+        case 'top': {
+            const top = eco.getLeaderboard(10);
+            if (!top || top.length === 0) return responder('💰 Ninguém tem moedas ainda.');
+            const txt = top.map((u, i) => (i + 1) + '. @' + normalizarId(u.id) + ' — ' + u.coins + ' moedas').join('\n');
+            await responder('💰 *TOP 10 MAIS RICOS*\n\n' + txt, top.map(u => u.id));
             break;
         }
 
-        case 'slut': {
-            const res = eco.slut(sender);
-            if (res.erro) return responder('❌ ' + res.erro);
-            if (res.risco) await responder(sortearFrase(FRASES_SLUT_FALHA, res.multa));
-            else await responder(sortearFrase(FRASES_SLUT, res.ganho) + '\n\n💰 Total na carteira: *' + eco.getCarteira(sender) + ' moedas*');
+        case 'balance':
+        case 'saldo':
+        case 'carteira': {
+            const user = eco.getUser(sender, from);
+            await responder('💰 *SUA CARTEIRA*\n\n💵 Carteira: *' + user.coins + ' moedas*\n🏦 Banco: *' + (user.bank || 0) + ' moedas*\n💎 Total: *' + (user.coins + (user.bank || 0)) + ' moedas*');
+            break;
+        }
+
+        case 'deposit':
+        case 'depositar': {
+            const valor = parseInt(args[0]);
+            if (isNaN(valor) || valor <= 0) return responder('❌ Use: */deposit <valor>*');
+            const user = eco.getUser(sender, from);
+            if (user.coins < valor) return responder('❌ Você não tem moedas suficientes na carteira.');
+            user.coins -= valor;
+            user.bank = (user.bank || 0) + valor;
+            eco.salvar();
+            await responder('🏦 Depositou *' + valor + ' moedas* no banco!');
+            break;
+        }
+
+        case 'withdraw':
+        case 'sacar': {
+            const valor = parseInt(args[0]);
+            if (isNaN(valor) || valor <= 0) return responder('❌ Use: */withdraw <valor>*');
+            const user = eco.getUser(sender, from);
+            if ((user.bank || 0) < valor) return responder('❌ Você não tem moedas suficientes no banco.');
+            user.bank -= valor;
+            user.coins += valor;
+            eco.salvar();
+            await responder('💵 Sacou *' + valor + ' moedas* do banco!');
+            break;
+        }
+
+        case 'give':
+        case 'dar': {
+            const alvo = msg.message.extendedTextMessage?.contextInfo?.mentionedJid?.[0]
+                || msg.message.extendedTextMessage?.contextInfo?.participant;
+            if (!alvo) return responder('❌ Marque alguém ou responda a mensagem com /give!');
+            const valor = parseInt(args[0]);
+            if (isNaN(valor) || valor <= 0) return responder('❌ Use: */give @pessoa <valor>*');
+            const user = eco.getUser(sender, from);
+            if (user.coins < valor) return responder('❌ Você não tem moedas suficientes.');
+            user.coins -= valor;
+            const alvoUser = eco.getUser(alvo, from);
+            alvoUser.coins += valor;
+            eco.salvar();
+            await responder('🎁 @' + normalizarId(sender) + ' deu *' + valor + ' moedas* para @' + normalizarId(alvo) + '!', [sender, alvo]);
+            break;
+        }
+
+        case 'work':
+        case 'trabalhar': {
+            const cd = eco.checarCooldown(sender, from, 'work', 10 * 60 * 1000);
+            if (cd) return responder('⏳ Calma! Você já trabalhou. Volte em *' + cd + '*');
+            const ganho = Math.floor(Math.random() * 50) + 30;
+            const user = eco.getUser(sender, from);
+            user.coins += ganho;
+            eco.salvar();
+            eco.setCooldown(sender, from, 'work');
+            await responder(sortearFrase(FRASES_WORK, ganho));
             break;
         }
 
         case 'crime': {
-            const res = eco.crime(sender);
-            if (res.erro) return responder('❌ ' + res.erro);
-            if (!res.sucesso) await responder(sortearFrase(FRASES_CRIME_FALHA, res.multa));
-            else await responder(sortearFrase(FRASES_CRIME_SUCESSO, res.ganho) + '\n\n💰 Total na carteira: *' + eco.getCarteira(sender) + ' moedas*');
+            const cd = eco.checarCooldown(sender, from, 'crime', 15 * 60 * 1000);
+            if (cd) return responder('⏳ Calma! Você já cometeu um crime. Volte em *' + cd + '*');
+            const user = eco.getUser(sender, from);
+            const sucesso = Math.random() < 0.5;
+            if (sucesso) {
+                const ganho = Math.floor(Math.random() * 150) + 80;
+                user.coins += ganho;
+                await responder(sortearFrase(FRASES_CRIME_SUCESSO, ganho));
+            } else {
+                const multa = Math.floor(Math.random() * 80) + 40;
+                user.coins = Math.max(0, user.coins - multa);
+                await responder(sortearFrase(FRASES_CRIME_FALHA, multa));
+            }
+            eco.salvar();
+            eco.setCooldown(sender, from, 'crime');
+            break;
+        }
+
+        case 'slut': {
+            const cd = eco.checarCooldown(sender, from, 'slut', 8 * 60 * 1000);
+            if (cd) return responder('⏳ Calma! Volte em *' + cd + '*');
+            const user = eco.getUser(sender, from);
+            const sucesso = Math.random() < 0.7;
+            if (sucesso) {
+                const ganho = Math.floor(Math.random() * 80) + 40;
+                user.coins += ganho;
+                await responder(sortearFrase(FRASES_SLUT, ganho));
+            } else {
+                const multa = Math.floor(Math.random() * 50) + 20;
+                user.coins = Math.max(0, user.coins - multa);
+                await responder(sortearFrase(FRASES_SLUT_FALHA, multa));
+            }
+            eco.salvar();
+            eco.setCooldown(sender, from, 'slut');
             break;
         }
 
@@ -1968,314 +1862,161 @@ case 'video': {
             const alvo = msg.message.extendedTextMessage?.contextInfo?.mentionedJid?.[0]
                 || msg.message.extendedTextMessage?.contextInfo?.participant;
             if (!alvo) return responder('❌ Marque alguém ou responda a mensagem com /rob!');
-            const res = eco.roubar(sender, alvo);
-            if (res.erro) return responder('❌ ' + res.erro);
-            const alvoNum = normalizarId(alvo);
-            if (!res.sucesso) await responder(sortearFrase(FRASES_ROB_FALHA, res.multa, alvoNum), [alvo]);
-            else await responder(sortearFrase(FRASES_ROB_SUCESSO, res.roubado, alvoNum), [alvo]);
-            break;
-        }
-
-        case 'work':
-        case 'trabalhar': {
-            const res = eco.trabalhar(sender);
-            if (res.erro) return responder('❌ ' + res.erro);
-            await responder(sortearFrase(FRASES_WORK, res.ganho) + '\n\n💰 Total na carteira: *' + eco.getCarteira(sender) + ' moedas*');
-            break;
-        }
-
-        case 'give':
-        case 'dar': {
-            const ctx = msg.message?.extendedTextMessage?.contextInfo || {};
-            const mencionados = ctx.mentionedJid || [];
-            const citado = ctx.participant || null;
-            let alvo = mencionados[0] || citado || null;
-            const valor = parseInt(args[args.length - 1]);
-            if (!alvo) {
-                const possivelNum = args.find(a => /^\d{10,15}$/.test(a.replace(/\D/g, '')));
-                if (possivelNum) alvo = possivelNum.replace(/\D/g, '') + '@s.whatsapp.net';
+            if (normalizarId(alvo) === normalizarId(sender)) return responder('❌ Você não pode roubar você mesmo.');
+            const cd = eco.checarCooldown(sender, from, 'rob', 20 * 60 * 1000);
+            if (cd) return responder('⏳ Calma! Volte em *' + cd + '*');
+            const user = eco.getUser(sender, from);
+            const alvoUser = eco.getUser(alvo, from);
+            const sucesso = Math.random() < 0.45;
+            if (sucesso) {
+                const valor = Math.floor(Math.random() * Math.max(1, Math.floor(alvoUser.coins * 0.3))) + 10;
+                const real = Math.min(valor, alvoUser.coins);
+                alvoUser.coins -= real;
+                user.coins += real;
+                await responder(sortearFrase(FRASES_ROB_SUCESSO, real, normalizarId(alvo)), [alvo]);
+            } else {
+                const multa = Math.floor(Math.random() * 60) + 30;
+                user.coins = Math.max(0, user.coins - multa);
+                await responder(sortearFrase(FRASES_ROB_FALHA, multa, normalizarId(alvo)), [alvo]);
             }
-            if (!alvo || !valor || valor <= 0) return responder('❌ Use: */give @pessoa 100*');
-            if (String(alvo).endsWith('@lid')) {
-                try {
-                    const pn = await sock.signalRepository?.lidMapping?.getPNForLID?.(alvo);
-                    if (pn) eco.registrarPar(alvo, pn);
-                } catch (e) { console.log('[give] erro LID do alvo:', e.message); }
-            }
-            const senderKey = eco.resolverChave(sender);
-            const alvoKey = eco.resolverChave(alvo);
-            if (senderKey === alvoKey) return responder('❌ Você não pode dar dinheiro pra si mesmo.');
-            const u = eco.getUser(senderKey);
-            if (u.carteira < valor) return responder('❌ Saldo insuficiente. Você tem *' + u.carteira + ' moedas*.');
-            u.carteira -= valor;
-            const alvoUser = eco.getUser(alvoKey);
-            alvoUser.carteira += valor;
             eco.salvar();
-            const mencaoJid = alvoKey + '@s.whatsapp.net';
-            await responder('✅ Você deu *' + valor + ' moedas* para @' + alvoKey + '!\n\n💰 Seu saldo: *' + u.carteira + ' moedas*', [mencaoJid]);
+            eco.setCooldown(sender, from, 'rob');
             break;
         }
-async function executarSticker(sock, from, msg, inputPath, responder, posicao = 'inicio', duracao = 20) {
-    const DURACAO_FIXA = 20;
 
-    try {
-        // Verifica se tem áudio
-        let temAudio = false;
-        try {
-            const { stdout } = await execAsync(
-                `${FFPROBE_BIN} -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "${inputPath}"`,
-                { timeout: 15000 }
-            );
-            temAudio = stdout.toString().trim().includes('audio');
-        } catch (e) {
-            temAudio = false;
+        case 'buy':
+        case 'comprar': {
+            const itemId = args[0]?.toLowerCase();
+            if (!itemId) return responder('❌ Use: */buy <item>*\nItens: ' + Object.keys(eco.MERCADO).join(', '));
+            const item = eco.MERCADO[itemId];
+            if (!item) return responder('❌ Item não encontrado. Itens: ' + Object.keys(eco.MERCADO).join(', '));
+            const user = eco.getUser(sender, from);
+            if (user.coins < item.preco) return responder('❌ Você não tem moedas suficientes. Preço: *' + item.preco + ' moedas*');
+            user.coins -= item.preco;
+            user.inventario = user.inventario || [];
+            user.inventario.push(itemId);
+            eco.salvar();
+            await responder('✅ Você comprou *' + item.nome + '* por *' + item.preco + ' moedas*!');
+            break;
         }
 
-        // Calcula startTime
-        let startTime = 0;
-        if (posicao === 'meio' || posicao === 'fim') {
-            try {
-                const { stdout } = await execAsync(
-                    `${FFPROBE_BIN} -v error -show_entries format=duration -of csv=p=0 "${inputPath}"`,
-                    { timeout: 15000 }
-                );
-                const duracaoTotal = parseFloat(stdout.toString().trim()) || 0;
-                if (posicao === 'meio' && duracaoTotal > 0) {
-                    startTime = Math.max(0, Math.floor(duracaoTotal / 2) - Math.floor(DURACAO_FIXA / 2));
-                } else if (posicao === 'fim' && duracaoTotal > 0) {
-                    startTime = Math.max(0, Math.floor(duracaoTotal - DURACAO_FIXA));
-                }
-            } catch (e) { startTime = 0; }
-        }
-
-        // Corta o vídeo
-        const videoCortado = path.join(__dirname, 'corte_' + Date.now() + '.mp4');
-        await execAsync(
-            `${FFMPEG_BIN} -y -ss ${startTime} -i "${inputPath}" -t ${DURACAO_FIXA} -c copy "${videoCortado}"`,
-            { timeout: 30000 }
-        );
-
-        if (temAudio) {
-            await responder(`🎬🔊 Criando figurinha com som (${posicao}, ${DURACAO_FIXA}s)...`);
-            try {
-                const { sendSoundSticker } = await import('wa-sound-sticker');
-                await sendSoundSticker(sock, from, {
-                    filePath: videoCortado,
-                    useVideoAudio: true,
-                    fit: 'cover',
-                    packName: 'WolfieBot',
-                    publisher: 'WolfieBot',
-                });
-            } catch (e) {
-                console.log('[sticker] sendSoundSticker falhou:', e.message);
-                const result = await StickEngine.create(fs.readFileSync(videoCortado), { fit: 'cover' });
-                await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
-            }
-        } else {
-            await responder(`🎬 Criando figurinha (${posicao}, ${DURACAO_FIXA}s)...`);
-            const result = await StickEngine.create(fs.readFileSync(videoCortado), {
-                fit: 'cover', fps: 15, startTime: 0, maxDuration: DURACAO_FIXA
-            });
-            await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
-        }
-
-        if (fs.existsSync(videoCortado)) fs.unlinkSync(videoCortado);
-    } catch (e) {
-        console.log('[sticker] erro geral:', e.message);
-        await responder('❌ Falha ao processar o vídeo.');
-    }
-}
-        case 'ga': {
-            if (!args[0]) {
-                const acoes = [
-                    'Você ajudou um idoso a atravessar a rua.',
-                    'Você doou roupas usadas para uma instituição.',
-                    'Você plantou uma árvore no parque.',
-                    'Você deu comida para um morador de rua.',
-                    'Você ajudou uma criança a encontrar os pais.'
-                ];
-                return responder('💚 ' + acoes[Math.floor(Math.random() * acoes.length)]);
-            }
-            const valor = parseInt(args[0]);
-            if (!valor || valor <= 0) return responder('❌ Use: */ga 100* ou */ga* sozinho.');
-            const u = eco.getUser(sender);
-            let emprestimo = 0;
-            let juros = 0;
-            let msgEmprestimo = '';
-            if (u.carteira < valor) {
-                const falta = valor - u.carteira;
-                juros = Math.ceil(falta * 0.15);
-                emprestimo = falta + juros;
-                u.carteira += emprestimo;
-                u.banco -= emprestimo;
-                msgEmprestimo = '\n\n🏦 *EMPRÉSTIMO AUTOMÁTICO!*\n' + 'Você não tinha saldo suficiente, então o banco te emprestou *' + falta + ' moedas* com *15% de juros* (' + juros + ' moedas).\n' + '💸 Você agora deve *' + emprestimo + ' moedas* ao banco.';
-            }
-            u.carteira -= valor;
-            const acoes = [
-                { acao: 'doou *' + valor + ' moedas* pro instituto do câncer', cons: 'isso ajudou na meta deles de comprar novas tecnologias!' },
-                { acao: 'deu *' + valor + ' moedas* pra um morador de rua', cons: 'ele conseguiu comprar comida e um cobertor pra noite fria.' },
-                { acao: 'doou *' + valor + ' moedas* pra uma creche', cons: 'as crianças ganharam brinquedos novos e material escolar!' },
-                { acao: 'contribuiu com *' + valor + ' moedas* pra um abrigo de animais', cons: 'os bichinhos ganharam ração e vacinas.' },
-                { acao: 'doou *' + valor + ' moedas* pra uma campanha de reflorestamento', cons: 'várias árvores foram plantadas graças a você!' },
-                { acao: 'ajudou um vizinho com *' + valor + ' moedas*', cons: 'ele conseguiu consertar o telhado antes da chuva.' },
-                { acao: 'doou *' + valor + ' moedas* pra um hospital', cons: 'equipamentos novos chegaram pra ala infantil.' },
-                { acao: 'apadrinhou uma criança com *' + valor + ' moedas*', cons: 'ela vai poder estudar com material completo esse ano.' },
-                { acao: 'deu *' + valor + ' moedas* pra uma família desabrigada', cons: 'eles conseguiram alugar um quarto por um mês.' },
-                { acao: 'doou *' + valor + ' moedas* pra um projeto de leitura', cons: 'livros novos chegaram na biblioteca da comunidade.' }
+        case 'ga':
+        case 'goodaction': {
+            const valor = parseInt(args[0]) || 50;
+            const user = eco.getUser(sender, from);
+            if (user.coins < valor) return responder('❌ Você não tem moedas suficientes.');
+            user.coins -= valor;
+            eco.salvar();
+            const frases = [
+                '😇 Você fez uma boa ação e doou *' + valor + ' moedas*!',
+                '🤝 Você ajudou alguém e deu *' + valor + ' moedas*!',
+                '❤️ Você foi solidário e doou *' + valor + ' moedas*!'
             ];
-            const sorteada = acoes[Math.floor(Math.random() * acoes.length)];
-            let bonus = 0;
-            let msgBonus = '';
-            if (Math.random() < 0.3) {
-                bonus = Math.floor(valor / 2);
-                u.carteira += bonus;
-                msgBonus = '\n\n✨ *KARMA:* Você recebeu *' + bonus + ' moedas* de volta como recompensa pela boa ação!';
-            }
-            eco.salvar();
-            await responder('💚 @' + normalizarId(sender) + ' ' + sorteada.acao + ' e ' + sorteada.cons + msgBonus + msgEmprestimo + '\n\n💰 Saldo atual: *' + u.carteira + ' moedas*' + (u.banco < 0 ? '\n🏦 Dívida no banco: *' + Math.abs(u.banco) + ' moedas*' : ''), [sender]);
+            await responder(frases[Math.floor(Math.random() * frases.length)]);
             break;
         }
 
         case 'ba':
-        case 'bad':
         case 'badaction': {
-            const cd = eco.checarCooldown(sender, 'ba');
-            if (!cd.ok) {
-                const tempo = (cd.min > 0 ? cd.min + 'm ' : '') + cd.seg + 's';
-                return responder('⏳ Você precisa esperar *' + tempo + '* pra fazer outra bad action. Vai com calma, hein!');
-            }
-            const acoes = [
-                { acao: 'pichou o muro da escola', chance: 0.7, horas: 1 },
-                { acao: 'colocou fogo num lixo', chance: 0.6, horas: 1 },
-                { acao: 'dirigiu bêbado e bateu o carro', chance: 0.4, horas: 2 },
-                { acao: 'brigou na rua', chance: 0.5, horas: 2 },
-                { acao: 'aplicou um golpe no pix', chance: 0.5, horas: 2 },
-                { acao: 'roubou uma loja de conveniência', chance: 0.5, horas: 3 },
-                { acao: 'falsificou documentos', chance: 0.6, horas: 3 },
-                { acao: 'invadiu uma casa', chance: 0.3, horas: 3 },
-                { acao: 'roubou o celular de alguém', chance: 0.4, horas: 3 },
-                { acao: 'xingou o policial', chance: 0.3, horas: 3 }
-            ];
-            const sorteada = acoes[Math.floor(Math.random() * acoes.length)];
-            const dado = Math.random();
-            eco.setarCooldown(sender, 'ba');
-            if (dado < sorteada.chance) {
-                const prisao = eco.prender(sender, sorteada.acao, sorteada.horas, from);
-                const fianca = eco.valorFianca(sender, from);
-                return responder('🚔 *VOCÊ SE DEU MAL!*\n\n' + 'Você ' + sorteada.acao + ' e foi pego pela polícia!\n\n' + '⏳ *Tempo de prisão:* ' + sorteada.horas + 'h\n' + '📋 *Motivo:* ' + sorteada.acao + '\n' + '💰 *Fiança:* ' + fianca + ' moedas\n\n' + '💡 Peça pra alguém pagar sua fiança com */pagar @você* ou espere a sentença acabar.\n\n' + '⚠️ Enquanto estiver preso, você não pode usar nenhum comando!');
+            const user = eco.getUser(sender, from);
+            const chancePrisao = Math.random() < 0.3;
+            if (chancePrisao) {
+                const horas = Math.floor(Math.random() * 3) + 1;
+                eco.prender(sender, from, horas * 60, 'Má ação');
+                await responder('🚔 Você foi preso por má ação! Fiança: *' + (horas * 100) + ' moedas*. Tempo: ' + horas + 'h');
             } else {
-                const ganhos = [
-                    'Você ' + sorteada.acao + ' e conseguiu escapar! Mas ganhou *100 moedas* de um amigo que te ajudou a fugir.',
-                    'Você ' + sorteada.acao + ' e não foi pego! Aproveitou e ainda achou *150 moedas* no chão.',
-                    'Você ' + sorteada.acao + ' e saiu ileso! Um desconhecido te deu *200 moedas* de recompensa por "coragem".',
-                    'Você ' + sorteada.acao + ' e ninguém viu! Acabou ganhando *80 moedas* de um apostador que admirou sua ousadia.',
-                    'Você ' + sorteada.acao + ' e escapou por pouco! Ganhou *120 moedas* vendendo o que "achou".'
-                ];
-                const ganho = Math.floor(Math.random() * 200) + 50;
-                const u = eco.getUser(sender);
-                u.carteira += ganho;
+                const ganho = Math.floor(Math.random() * 40) + 10;
+                user.coins += ganho;
                 eco.salvar();
-                const frase = ganhos[Math.floor(Math.random() * ganhos.length)];
-                return responder('😈 *VOCÊ SE DEU BEM!*\n\n' + frase + '\n\n💰 Saldo atual: *' + u.carteira + ' moedas*');
+                await responder('😈 Você fez uma má ação e ganhou *' + ganho + ' moedas*... mas cuidado!');
             }
+            break;
         }
 
-        case 'pagar':
-        case 'fianca': {
+        case 'pagar': {
             const alvo = msg.message.extendedTextMessage?.contextInfo?.mentionedJid?.[0]
                 || msg.message.extendedTextMessage?.contextInfo?.participant;
-            if (!alvo) return responder('❌ Marque a pessoa ou responda a mensagem dela com */pagar*!\nEx: /pagar @pessoa');
-            const alvoKey = eco.resolverChave(alvo);
-            const senderKey = eco.resolverChave(sender);
-            if (alvoKey === senderKey) return responder('❌ Você não pode pagar sua própria fiança! Peça pra alguém.');
-            const prisao = eco.tempoRestantePreso(alvoKey, from);
-            if (!prisao) {
-                const u = eco.getUser(senderKey);
-                if (u.carteira < 1000) return responder('❌ Você precisa de pelo menos *1000 moedas* na carteira pra tentar isso.');
-                u.carteira -= 1000;
-                eco.salvar();
-                const frases = [
-                    '😅 @' + normalizarId(alvoKey) + ' não está preso(a)... mas a prefeitura amou seu dinheiro! Você perdeu *1000 moedas* com a tentativa.',
-                    '🤡 @' + normalizarId(alvoKey) + ' não está preso(a)... mas você doou *1000 moedas* pra prefeitura mesmo assim. Parabéns pela boa ação!',
-                    '💸 @' + normalizarId(alvoKey) + ' tá solto(a) e você perdeu *1000 moedas* na tentativa. A prefeitura agradece.',
-                    '😂 @' + normalizarId(alvoKey) + ' não está preso(a)... mas o dinheiro já foi! *1000 moedas* a menos no seu saldo.'
-                ];
-                return responder(frases[Math.floor(Math.random() * frases.length)] + '\n\n💰 Seu saldo: *' + u.carteira + ' moedas*', [alvo]);
-            }
-            const fianca = eco.valorFianca(alvoKey);
-            const u = eco.getUser(senderKey);
-            if (u.carteira < fianca) return responder('❌ Você não tem saldo suficiente. A fiança de @' + normalizarId(alvoKey) + ' é *' + fianca + ' moedas*, e você tem apenas *' + u.carteira + ' moedas*.', [alvo]);
-            u.carteira -= fianca;
-            eco.soltar(alvoKey, from);
+            if (!alvo) return responder('❌ Marque a pessoa presa ou responda a mensagem dela com /pagar!');
+            const prisao = eco.tempoRestantePreso(alvo, from);
+            if (!prisao) return responder('❌ Essa pessoa não está presa neste grupo.');
+            const user = eco.getUser(sender, from);
+            const fianca = prisao.fianca || 100;
+            if (user.coins < fianca) return responder('❌ Você não tem moedas suficientes. Fiança: *' + fianca + ' moedas*');
+            user.coins -= fianca;
+            eco.soltar(alvo, from);
             eco.salvar();
-            const frases = [
-                '💸 Você pagou *' + fianca + ' moedas* de fiança pra @' + normalizarId(alvoKey) + ' e ele(a) foi solto(a)!',
-                '🏦 Fiança paga! *' + fianca + ' moedas* e @' + normalizarId(alvoKey) + ' tá livre!',
-                '💵 @' + normalizarId(alvoKey) + ' foi solto(a) graças a você! Custou *' + fianca + ' moedas*.'
-            ];
-            return responder(frases[Math.floor(Math.random() * frases.length)] + '\n\n💰 Seu saldo: *' + u.carteira + ' moedas*', [alvo]);
-        }
-
-        case 'deposit':
-        case 'depositar': {
-            const valor = parseInt(args[0]);
-            if (!valor) return responder('❌ Use: */deposit 100*');
-            const u = eco.getUser(sender);
-            if (u.carteira < valor) return responder('❌ Saldo insuficiente na carteira.');
-            u.carteira -= valor; u.banco += valor; eco.salvar();
-            await responder('🏦 Você depositou *' + valor + ' moedas* no banco!');
+            await responder('💸 @' + normalizarId(sender) + ' pagou a fiança de *' + fianca + ' moedas* e soltou @' + normalizarId(alvo) + '!', [sender, alvo]);
             break;
         }
 
-        case 'withdraw':
-        case 'sacar': {
-            const valor = parseInt(args[0]);
-            if (!valor) return responder('❌ Use: */withdraw 100*');
-            const u = eco.getUser(sender);
-            if (u.banco < valor) return responder('❌ Saldo insuficiente no banco.');
-            u.banco -= valor; u.carteira += valor; eco.salvar();
-            await responder('🏦 Você sacou *' + valor + ' moedas* do banco!');
-            break;
-        }
-        case 'balance':
-        case 'saldo': {
-            const chave = eco.resolverChave(sender);
-            const u = eco.getUser(chave);
-
-            let texto = '💰 *SEU SALDO*\n\n';
-            texto += '• Carteira: *' + u.carteira + ' moedas*\n';
-            texto += '• Banco: *' + u.banco + ' moedas*\n';
-            texto += '• Total: *' + (u.carteira + u.banco) + ' moedas*';
-
-            if (u.banco < 0) {
-                texto += '\n\n🏦 *DÍVIDA:* você deve *' + Math.abs(u.banco) + ' moedas* ao banco.';
+        case 'cockfight':
+        case 'cf': {
+            const aposta = parseInt(args[0]) || 10;
+            const cd = eco.checarCooldown(sender, from, 'cf', 5 * 60 * 1000);
+            if (cd) return responder('⏳ Calma! Volte em *' + cd + '*');
+            const user = eco.getUser(sender, from);
+            if (user.coins < aposta) return responder('❌ Você não tem moedas suficientes.');
+            const ganhou = Math.random() < 0.5;
+            if (ganhou) {
+                user.coins += aposta;
+                await responder('🐓 Seu galo venceu! Você ganhou *' + aposta + ' moedas*!');
+            } else {
+                user.coins -= aposta;
+                await responder('🐓 Seu galo perdeu! Você perdeu *' + aposta + ' moedas*.');
             }
+            eco.salvar();
+            eco.setCooldown(sender, from, 'cf');
+            break;
+        }
 
-            const prisao = eco.tempoRestantePreso(chave, from);
-            if (prisao) {
-                const tempoTexto = (prisao.horas > 0 ? prisao.horas + 'h ' : '') + prisao.minutos + 'm ' + prisao.segundos + 's';
-                texto += '\n\n🚔 *PRESO NESTE GRUPO:* ' + tempoTexto + ' restantes\n📋 Motivo: ' + prisao.motivo;
+        case 'hr':
+        case 'horse':
+        case 'corrida':
+        case 'cavalo': {
+            const aposta = parseInt(args[0]) || 10;
+            const cd = eco.checarCooldown(sender, from, 'hr', 5 * 60 * 1000);
+            if (cd) return responder('⏳ Calma! Volte em *' + cd + '*');
+            const user = eco.getUser(sender, from);
+            if (user.coins < aposta) return responder('❌ Você não tem moedas suficientes.');
+            const ganhou = Math.random() < 0.5;
+            if (ganhou) {
+                user.coins += aposta;
+                await responder('🐎 Seu cavalo venceu a corrida! Você ganhou *' + aposta + ' moedas*!');
+            } else {
+                user.coins -= aposta;
+                await responder('🐎 Seu cavalo perdeu! Você perdeu *' + aposta + ' moedas*.');
             }
-
-            await responder(texto);
-            break;
-        }
-           case 'leaderboard':
-        case 'rankeco': {
-            const top = eco.getTop(10, from);
-            if (top.length === 0) return responder('🏆 Ninguém tem dinheiro ainda neste grupo!');
-            let txt = '🏆 *TOP 10 - ECONOMIA* 🏆\n\n';
-            top.forEach((item, i) => {
-                const med = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1) + '.';
-                let nome = (item.nome || '').toString().replace(/^@+/, '').trim();
-                if (!nome || /^\d+$/.test(nome)) nome = 'Anônimo';
-                txt += med + ' *' + nome + '* — ' + item.total + ' moedas\n';
-            });
-            await responder(txt);   // 🔑 sem mentions — não marca ninguém
+            eco.salvar();
+            eco.setCooldown(sender, from, 'hr');
             break;
         }
 
-        }   // ← fecha o switch (comando)
-    }       // ← fecha a função processarMensagem
+        case '18':
+        case 'adulto':
+        case 'adultos':
+        case 'soadm':
+        case 'somenteadm': {
+            // tratado por tratarAdulto() antes do switch
+            break;
+        }
+
+        case 'help18': {
+            return responder('🔥 *COMANDOS +18*\n\nUse */18* para ligar/desligar o modo adulto neste chat.\nDepois é só mandar mensagens normalmente que o Wolfie responde no modo +18.');
+        }
+
+        case 'filtro': {
+            const acao = args[0]?.toLowerCase();
+            if (acao === 'on') { cfg.filtro = true; salvarBanco(); return responder('🛡️ *Filtro de palavras ATIVADO!*'); }
+            if (acao === 'off') { cfg.filtro = false; salvarBanco(); return responder('🔓 *Filtro de palavras DESATIVADO!*'); }
+            return responder('❌ Use: */filtro on* ou */filtro off*');
+        }
+
+        default: {
+            // comando não reconhecido — não responde nada (ou loga)
+            if (process.env.DEBUG) console.log('[comando] desconhecido:', comando);
+            break;
+        }
+    }
+}
 
 module.exports = { processarMensagem };

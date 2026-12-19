@@ -1927,13 +1927,20 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             break;
         }
 
-        case 'balance':
-        case 'saldo':
-        case 'carteira': {
-            const user = eco.getUser(sender, from);
-            await responder('💰 *SUA CARTEIRA*\n\n💵 Carteira: *' + user.carteira + ' moedas*\n🏦 Banco: *' + user.banco + ' moedas*\n💎 Total: *' + (user.carteira + user.banco) + ' moedas*');
-            break;
-        }
+    case 'balance':
+case 'saldo':
+case 'carteira': {
+    const user = eco.getUser(sender, from);
+    let texto = '💰 *SUA CARTEIRA*\n\n';
+    texto += '💵 Carteira: *' + user.carteira + ' moedas*\n';
+    texto += '🏦 Banco: *' + user.banco + ' moedas*';
+    if (user.banco < 0) {
+        texto += ' ⚠️ *(empréstimo automático)*';
+    }
+    texto += '\n💎 Total: *' + (user.carteira + user.banco) + ' moedas*';
+    await responder(texto);
+    break;
+}
 
         case 'deposit':
         case 'depositar': {

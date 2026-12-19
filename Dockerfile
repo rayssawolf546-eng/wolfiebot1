@@ -35,10 +35,6 @@ RUN npm install @boruto_vk7/stickengine@4.2.4 --no-audit --no-fund \
 RUN npm install akinator-client --no-audit --no-fund \
     && node -e "require('akinator-client'); console.log('✅ akinator-client OK')"
 
-# 🔑 Instala color-name-list e verifica a API oficial (importação nomeada)
-RUN npm install color-name-list@14.86.0 --no-audit --no-fund \
-    && node -e "const colornames = require('color-name-list'); console.log('✅ color-name-list OK:', colornames.length, 'cores')"
-
 COPY . .
 
 EXPOSE 7860

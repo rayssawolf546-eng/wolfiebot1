@@ -22,75 +22,51 @@ if (YT_COOKIES) {
 
 const UPLOAD_TIMEOUT = 120000;
 
-// 🔑 Segue redirecionamento de link curto do TikTok e tenta scrapers como fallback
-async function resolverTikTok(url) {
-    let urlFinal = url;
-
-    // 1. Seguir redirecionamento de link curto
-    if (url.includes('vt.tiktok.com') || url.includes('vm.tiktok.com')) {
-        try {
-            const resp = await fetch(url, { redirect: 'follow' });
-            urlFinal = resp.url;
-            console.log('[tiktok] link curto resolvido:', urlFinal);
-        } catch (e) {
-            console.log('[tiktok] falha ao seguir redirecionamento:', e.message);
+// 🔑 核心：用 mediadownloader 解析链接（TikTok 等平台），返回直链
+async function resolverLinkComMediadownloader(url) {
+    try {
+        const { download } = require('@satorufx/mediadownloader');
+        console.log('[media] resolvendo:', url);
+        const result = await download(url, { quality: 'best' });
+        if (!result.ok || !result.video) {
+            console.log('[media] sem vídeo:', JSON.stringify(result).slice(0, 200));
+            return null;
         }
+        console.log('[media] OK:', result.video);
+        return result.video;
+    } catch (e) {
+        console.log('[media] erro:', e.message);
+        return null;
     }
-
-    // 2. Tentar scrapers como fallback
-    const { tiktok } = require('@coflyn/scrapr');
-    const scrapers = [
-        { nome: 'tiktokio', fn: tiktok.tiktokio },
-        { nome: 'snaptik',  fn: tiktok.snaptik  },
-        { nome: 'ssstik',   fn: tiktok.ssstik   },
-        { nome: 'savetik',  fn: tiktok.savetik  }
-    ];
-
-    for (const s of scrapers) {
-        try {
-            console.log('[tiktok] tentando:', s.nome);
-            const res = await s.fn(urlFinal);
-            if (res.status && res.result?.downloads?.length) {
-                console.log('[tiktok] OK via', s.nome);
-                return res.result;
-            }
-            console.log('[tiktok] vazio:', s.nome);
-        } catch (e) {
-            console.log('[tiktok] falhou:', s.nome, e.message);
-        }
-    }
-    throw new Error('Todos os scrapers do TikTok falharam');
 }
 
-// 🔑 Baixa vídeo de link — yt-dlp direto (igual /s original) + fallback scrapr para TikTok
+// 🔑 下载链接：先试 mediadownloader，失败再试 yt-dlp（兜底）
 async function baixarVideoDoLink(texto, responder) {
     const matchLink = texto.match(/(https?:\/\/[^\s]+)/);
     if (!matchLink) return { erro: '❌ Nenhum link encontrado.' };
 
     let url = matchLink.shift();
     const videoBaixado = path.join(__dirname, 'vid_in_' + Date.now() + '.mp4');
-    const cookiesArg = fs.existsSync(COOKIES_PATH) ? `--cookies "${COOKIES_PATH}"` : '';
 
-    // 🔑 Para TikTok: primeiro tentar resolver com scraper (link curto + fallback)
-    if (url.includes('tiktok.com') || url.includes('vt.tiktok') || url.includes('vm.tiktok')) {
+    // 1. 先用 mediadownloader（对 TikTok 最可靠）
+    const urlDireta = await resolverLinkComMediadownloader(url);
+    if (urlDireta) {
         try {
-            const result = await resolverTikTok(url);
-            const videoDownload = result.downloads
-                .filter(d => d.type === 'video')
-                .sort((a, b) => (parseInt(b.quality) || 0) - (parseInt(a.quality) || 0))[0];
-            if (videoDownload) {
-                url = videoDownload.url;
-                console.log('[vid] TikTok resolvido via scraper:', url);
-            }
+            const resp = await fetch(urlDireta);
+            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+            const buffer = Buffer.from(await resp.arrayBuffer());
+            fs.writeFileSync(videoBaixado, buffer);
+            console.log('[vid] baixado via mediadownloader:', buffer.length, 'bytes');
+            return { ok: true, path: videoBaixado };
         } catch (e) {
-            console.log('[vid] scraper TikTok falhou, tentando yt-dlp:', e.message);
-            // Continua com a URL original para o yt-dlp
+            console.log('[vid] download direto falhou:', e.message);
         }
     }
 
-    url = url.replace(/\/photo\//, '/video/');
+    // 2. Fallback: yt-dlp（用于 mediadownloader 不支持的平台）
+    console.log('[vid] fallback yt-dlp para:', url);
+    const cookiesArg = fs.existsSync(COOKIES_PATH) ? `--cookies "${COOKIES_PATH}"` : '';
 
-    // Cookies por domínio
     let cookiesParaUsar = cookiesArg;
     if (!cookiesParaUsar) {
         const cookieMap = {
@@ -117,7 +93,6 @@ async function baixarVideoDoLink(texto, responder) {
         if (fs.existsSync(cookiesPath)) cookiesParaUsar = `--cookies "${cookiesPath}"`;
     }
 
-    // Comando yt-dlp com --referer para TikTok
     const cmdDownload = `${YTDLP_BIN} ${cookiesParaUsar} --referer "https://www.tiktok.com/" --ffmpeg-location "${__dirname}" -f "mp4/best" --max-filesize 25M -o "${videoBaixado}" "${url}"`;
     console.log('[vid] cmdDownload =', cmdDownload);
 
@@ -287,22 +262,25 @@ async function executarSticker(sock, from, msg, texto, responder) {
         let url = matchLink.shift();
         await responder('⏳ Baixando mídia do link...');
         const videoBaixado = path.join(__dirname, 'link_' + Date.now() + '.mp4');
-        const cookiesArg = fs.existsSync(COOKIES_PATH) ? `--cookies "${COOKIES_PATH}"` : '';
 
-        // 🔑 Para TikTok: primeiro tentar resolver com scraper
-        if (url.includes('tiktok.com') || url.includes('vt.tiktok') || url.includes('vm.tiktok')) {
+        // 1. 先用 mediadownloader
+        const urlDireta = await resolverLinkComMediadownloader(url);
+        if (urlDireta) {
             try {
-                const result = await resolverTikTok(url);
-                const videoDownload = result.downloads?.find(d => d.type === 'video');
-                if (videoDownload) {
-                    url = videoDownload.url;
-                    console.log('[sticker] TikTok resolvido via scraper:', url);
-                }
+                const resp = await fetch(urlDireta);
+                if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                const buffer = Buffer.from(await resp.arrayBuffer());
+                fs.writeFileSync(videoBaixado, buffer);
+                await processarVideoParaFigurinha(sock, from, msg, videoBaixado, responder, posicao, duracao);
+                return;
             } catch (e) {
-                console.log('[sticker] scraper TikTok falhou, tentando yt-dlp:', e.message);
+                console.log('[sticker] download direto falhou:', e.message);
             }
         }
 
+        // 2. Fallback yt-dlp
+        console.log('[sticker] fallback yt-dlp para:', url);
+        const cookiesArg = fs.existsSync(COOKIES_PATH) ? `--cookies "${COOKIES_PATH}"` : '';
         const cmdDownload = `${YTDLP_BIN} ${cookiesArg} --referer "https://www.tiktok.com/" --ffmpeg-location "${__dirname}" -f "mp4/best" --max-filesize 25M -o "${videoBaixado}" "${url}"`;
         exec(cmdDownload, { timeout: 50000 }, async (err, stdout, stderr) => {
             if (err || !fs.existsSync(videoBaixado)) {
@@ -495,4 +473,3 @@ async function criarStickerTexto(texto) {
 }
 
 module.exports = { executarPlay, executarSticker, baixarVideoDoLink, criarStickerTexto };
-

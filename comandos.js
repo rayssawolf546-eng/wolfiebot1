@@ -1196,58 +1196,68 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             await executarPlay(sock, from, msg, args.join(' '), responder);
             break;
 
-        case 's':
-        case 'sticker': {
-            const quoted = msg.message.extendedTextMessage?.contextInfo?.quotedMessage;
-            const targetMsg = quoted ? { message: quoted } : msg;
-            const isImage = targetMsg.message?.imageMessage;
-            const isVideo = targetMsg.message?.videoMessage;
-            const isSticker = targetMsg.message?.stickerMessage;
-            const matchLink = texto.match(/(https?:\/\/[^\s]+)/);
+case 's':
+case 'sticker': {
+    const quoted = msg.message.extendedTextMessage?.contextInfo?.quotedMessage;
+    const targetMsg = quoted ? { message: quoted } : msg;
+    const isImage = targetMsg.message?.imageMessage;
+    const isVideo = targetMsg.message?.videoMessage;
+    const isSticker = targetMsg.message?.stickerMessage;
 
-            let inputPath = null;
-            const tempFiles = [];
+    // Extrai duração personalizada: /s 10 → 10s; /s → 20s (padrão)
+    let duracao = 20;
+    let textoLimpo = texto;
+    const matchDur = texto.match(/^(\d+)\s*(.*)/);
+    if (matchDur) {
+        duracao = parseInt(matchDur[1]) || 20;
+        textoLimpo = matchDur[2].trim();
+    }
 
-            try {
-                if (isImage || isVideo) {
-                    await responder('🎨 Criando figurinha...');
-                    const buffer = await downloadMediaMessage(targetMsg, 'buffer', {});
-                    const ext = isVideo ? '.mp4' : '.jpg';
-                    inputPath = path.join(__dirname, 'stk_in_' + Date.now() + ext);
-                    fs.writeFileSync(inputPath, buffer);
-                    tempFiles.push(inputPath);
-                } else if (isSticker) {
-                    await responder('🎨 Convertendo figurinha...');
-                    const buffer = await downloadMediaMessage(targetMsg, 'buffer', {});
-                    inputPath = path.join(__dirname, 'stk_in_' + Date.now() + '.webp');
-                    fs.writeFileSync(inputPath, buffer);
-                    tempFiles.push(inputPath);
-                } else if (matchLink) {
-                    await responder('🎨 Baixando mídia do link...');
-                    const { baixarVideoDoLink } = require('./funcoes_midia');
-                    const baixou = await baixarVideoDoLink(texto, responder);
-                    if (baixou.erro) return responder(baixou.erro);
-                    inputPath = baixou.path;
-                    tempFiles.push(inputPath);
-                } else {
-                    return responder('❌ Responda uma foto/vídeo/figurinha ou mande */s [link]* para criar a figurinha!');
-                }
+    // Extrai link do texto limpo
+    const matchLink = textoLimpo.match(/(https?:\/\/[^\s]+)/);
 
-                if (!inputPath || !fs.existsSync(inputPath)) return responder('❌ Não consegui obter o arquivo.');
+    let inputPath = null;
+    const tempFiles = [];
 
-                // 🔑 CHAMA a função já importada de funcoes_midia.js
-                await executarSticker(sock, from, msg, inputPath, responder, 'inicio', 20);
-
-            } catch (e) {
-                console.log('[sticker] erro:', e.message);
-                await responder('❌ Erro ao criar figurinha: ' + e.message);
-            } finally {
-                for (const f of tempFiles) {
-                    if (fs.existsSync(f)) { try { fs.unlinkSync(f); } catch {} }
-                }
-            }
-            break;
+    try {
+        if (isImage || isVideo) {
+            await responder('🎨 Criando figurinha...');
+            const buffer = await downloadMediaMessage(targetMsg, 'buffer', {});
+            const ext = isVideo ? '.mp4' : '.jpg';
+            inputPath = path.join(__dirname, 'stk_in_' + Date.now() + ext);
+            fs.writeFileSync(inputPath, buffer);
+            tempFiles.push(inputPath);
+        } else if (isSticker) {
+            await responder('🎨 Convertendo figurinha...');
+            const buffer = await downloadMediaMessage(targetMsg, 'buffer', {});
+            inputPath = path.join(__dirname, 'stk_in_' + Date.now() + '.webp');
+            fs.writeFileSync(inputPath, buffer);
+            tempFiles.push(inputPath);
+        } else if (matchLink) {
+            await responder('🎨 Baixando mídia do link...');
+            const { baixarVideoDoLink } = require('./funcoes_midia');
+            const baixou = await baixarVideoDoLink(matchLink[0], responder);
+            if (baixou.erro) return responder(baixou.erro);
+            inputPath = baixou.path;
+            tempFiles.push(inputPath);
+        } else {
+            return responder('❌ Responda uma foto/vídeo/figurinha ou mande */s [duração] [link]* para criar a figurinha!');
         }
+
+        if (!inputPath || !fs.existsSync(inputPath)) return responder('❌ Não consegui obter o arquivo.');
+
+        await executarSticker(sock, from, msg, inputPath, responder, 'inicio', duracao);
+
+    } catch (e) {
+        console.log('[sticker] erro:', e.message);
+        await responder('❌ Erro ao criar figurinha: ' + e.message);
+    } finally {
+        for (const f of tempFiles) {
+            if (fs.existsSync(f)) { try { fs.unlinkSync(f); } catch {} }
+        }
+    }
+    break;
+}
 
         case 'vid':
         case 'video': {

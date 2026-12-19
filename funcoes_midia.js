@@ -22,7 +22,7 @@ if (YT_COOKIES) {
 
 const UPLOAD_TIMEOUT = 120000;
 
-// 🔑 核心：用 mediadownloader 解析链接（TikTok 等平台），返回直链
+// 🔑 核心：用 mediadownloader 解析链接（TikTok 最可靠）
 async function resolverLinkComMediadownloader(url) {
     try {
         const { download } = require('@satorufx/mediadownloader');
@@ -40,15 +40,15 @@ async function resolverLinkComMediadownloader(url) {
     }
 }
 
-// 🔑 下载链接：先试 mediadownloader，失败再试 yt-dlp（兜底）
+// 🔑 下载链接：mediadownloader 优先，yt-dlp 兜底
 async function baixarVideoDoLink(texto, responder) {
     const matchLink = texto.match(/(https?:\/\/[^\s]+)/);
     if (!matchLink) return { erro: '❌ Nenhum link encontrado.' };
 
-    let url = matchLink.shift();
+    const url = matchLink.shift();
     const videoBaixado = path.join(__dirname, 'vid_in_' + Date.now() + '.mp4');
 
-    // 1. 先用 mediadownloader（对 TikTok 最可靠）
+    // 1. 先用 mediadownloader（TikTok 最可靠）
     const urlDireta = await resolverLinkComMediadownloader(url);
     if (urlDireta) {
         try {
@@ -63,37 +63,10 @@ async function baixarVideoDoLink(texto, responder) {
         }
     }
 
-    // 2. Fallback: yt-dlp（用于 mediadownloader 不支持的平台）
+    // 2. Fallback yt-dlp（其他平台兜底）
     console.log('[vid] fallback yt-dlp para:', url);
     const cookiesArg = fs.existsSync(COOKIES_PATH) ? `--cookies "${COOKIES_PATH}"` : '';
-
-    let cookiesParaUsar = cookiesArg;
-    if (!cookiesParaUsar) {
-        const cookieMap = {
-            'instagram.com': 'INSTAGRAM_COOKIES',
-            'tiktok.com': 'TIKTOK_COOKIES',
-            'x.com': 'X_COOKIES',
-            'twitter.com': 'X_COOKIES',
-            'youtube.com': 'YT_COOKIES',
-            'youtu.be': 'YT_COOKIES'
-        };
-        for (const [dom, env] of Object.entries(cookieMap)) {
-            if (url.includes(dom)) {
-                const val = process.env[env] || '';
-                if (val) {
-                    const p = path.join(__dirname, 'cookies_' + env + '.txt');
-                    try { fs.writeFileSync(p, val); cookiesParaUsar = `--cookies "${p}"`; } catch {}
-                }
-                break;
-            }
-        }
-    }
-    if (!cookiesParaUsar) {
-        const cookiesPath = path.join(__dirname, 'cookies', 'cookies.txt');
-        if (fs.existsSync(cookiesPath)) cookiesParaUsar = `--cookies "${cookiesPath}"`;
-    }
-
-    const cmdDownload = `${YTDLP_BIN} ${cookiesParaUsar} --referer "https://www.tiktok.com/" --ffmpeg-location "${__dirname}" -f "mp4/best" --max-filesize 25M -o "${videoBaixado}" "${url}"`;
+    const cmdDownload = `${YTDLP_BIN} ${cookiesArg} --ffmpeg-location "${__dirname}" -f "mp4/best" --max-filesize 25M -o "${videoBaixado}" "${url}"`;
     console.log('[vid] cmdDownload =', cmdDownload);
 
     await new Promise((resolve, reject) => exec(cmdDownload, { timeout: 50000 }, (err, stdout, stderr) => {
@@ -259,11 +232,11 @@ async function executarSticker(sock, from, msg, texto, responder) {
 
     const matchLink = texto.match(/(https?:\/\/[^\s]+)/);
     if (matchLink && !isImage && !isVideo) {
-        let url = matchLink.shift();
+        const url = matchLink.shift();
         await responder('⏳ Baixando mídia do link...');
         const videoBaixado = path.join(__dirname, 'link_' + Date.now() + '.mp4');
 
-        // 1. 先用 mediadownloader
+        // 1. mediadownloader 优先
         const urlDireta = await resolverLinkComMediadownloader(url);
         if (urlDireta) {
             try {
@@ -281,7 +254,7 @@ async function executarSticker(sock, from, msg, texto, responder) {
         // 2. Fallback yt-dlp
         console.log('[sticker] fallback yt-dlp para:', url);
         const cookiesArg = fs.existsSync(COOKIES_PATH) ? `--cookies "${COOKIES_PATH}"` : '';
-        const cmdDownload = `${YTDLP_BIN} ${cookiesArg} --referer "https://www.tiktok.com/" --ffmpeg-location "${__dirname}" -f "mp4/best" --max-filesize 25M -o "${videoBaixado}" "${url}"`;
+        const cmdDownload = `${YTDLP_BIN} ${cookiesArg} --ffmpeg-location "${__dirname}" -f "mp4/best" --max-filesize 25M -o "${videoBaixado}" "${url}"`;
         exec(cmdDownload, { timeout: 50000 }, async (err, stdout, stderr) => {
             if (err || !fs.existsSync(videoBaixado)) {
                 console.log('Erro download link:', stderr || err?.message);

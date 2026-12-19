@@ -1807,15 +1807,15 @@ case 'sticker': {
             await responder('💔 @' + normalizarId(sender) + ' recusou o pedido de @' + normalizarId(res.de) + '...', [sender, res.de]);
             break;
         }
-        case 'casais': {
-            const lista = extras.listarCasais();
-            if (!lista || lista.length === 0) return responder('💔 Não há casais registrados neste grupo ainda.');
-            const txt = lista.map((c, i) => (i + 1) + '. @' + normalizarId(c.a) + ' ❤️ @' + normalizarId(c.b)).join('\n');
-            const mencoes = [];
-            for (const c of lista) { mencoes.push(c.a, c.b); }
-            await responder('💑 *CASAIS DO GRUPO*\n\n' + txt, mencoes);
-            break;
-        }
+       case 'casais': {
+    const lista = extras.getCasais();
+    if (!lista || lista.length === 0) return responder('💔 Não há casais registrados neste grupo ainda.');
+    const txt = lista.map((c, i) => (i + 1) + '. @' + normalizarId(c.jid) + ' ❤️ @' + normalizarId(c.conjuge)).join('\n');
+    const mencoes = [];
+    for (const c of lista) { mencoes.push(c.jid, c.conjuge); }
+    await responder('💑 *CASAIS DO GRUPO*\n\n' + txt, mencoes);
+    break;
+}
 
         case 'rank': {
             const tipo = args[0]?.toLowerCase() || 'jogos';

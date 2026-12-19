@@ -344,7 +344,7 @@ if (partidasVelha.has(from) && /^[1-9]$/.test(velhaNum) && !ehEco(body.trim())) 
         );
     }
 }
-
+}
     if (!body.startsWith(PREFIXO)) {
         // 🔑 Modo +18 só responde se o Wolfie IA estiver DESLIGADO (senão o Wolfie IA responde)
         if (cfg.bot && !cfg.wolfieIA && body.trim().length > 0 && estaAtivo(from) && !ehEco(body.trim()) && !msg.key.fromMe) {

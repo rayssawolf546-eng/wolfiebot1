@@ -215,7 +215,7 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
             try {
                 const gifBuffer = fs.readFileSync(inputPath);
                 const result = await StickEngine.create(gifBuffer, {
-                    fit: 'cover',
+                    fit: 'contain',
                     cropBorders: false,
                     maxDuration: duracao
                 });
@@ -253,7 +253,7 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
                 await sendSoundSticker(sock, from, {
                     filePath: videoCortado,
                     useVideoAudio: true,
-                    fit: 'cover',
+                    fit: 'contain',
                     packName: 'WolfieBot',
                     publisher: 'WolfieBot',
                 });
@@ -262,7 +262,7 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
                 // Fallback: tenta StickEngine
                 try {
                     const result = await StickEngine.create(fs.readFileSync(videoCortado), {
-                        fit: 'cover',
+                        fit: 'contain',
                         maxDuration: duracao
                     });
                     await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
@@ -276,7 +276,7 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
             await responder('🎬 Criando figurinha...');
             try {
                 const result = await StickEngine.create(fs.readFileSync(videoCortado), {
-                    fit: 'cover',
+                    fit: 'contain',
                     cropBorders: false,
                     fps: 15,
                     maxDuration: duracao
@@ -310,7 +310,7 @@ async function executarSticker(sock, from, msg, inputPath, responder, posicao = 
             await responder('🎬 Criando figurinha...');
             const gifBuffer = fs.readFileSync(inputPath);
             const result = await StickEngine.create(gifBuffer, {
-                fit: 'cover',
+                fit: 'contain',
                 cropBorders: false,
                 maxDuration: duracao
             });

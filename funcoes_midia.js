@@ -10,12 +10,10 @@ const sharp = require('sharp');
 const FFMPEG_BIN = fs.existsSync(path.join(__dirname, 'ffmpeg.exe')) ? `"${path.join(__dirname, 'ffmpeg.exe')}"` : 'ffmpeg';
 const FFPROBE_BIN = fs.existsSync(path.join(__dirname, 'ffprobe.exe')) ? `"${path.join(__dirname, 'ffprobe.exe')}"` : 'ffprobe';
 
-// 🔑 Prioriza o binário Linux (yt-dlp sem extensão). Só usa o .exe se o Linux não existir.
 const YTDLP_BIN = fs.existsSync(path.join(__dirname, 'yt-dlp'))
     ? `"${path.join(__dirname, 'yt-dlp')}"`
     : (fs.existsSync(path.join(__dirname, 'yt-dlp.exe')) ? `"${path.join(__dirname, 'yt-dlp.exe')}"` : 'yt-dlp');
 
-// 🔑 Cookies do YouTube (via variável de ambiente YT_COOKIES)
 const COOKIES_PATH = path.join(__dirname, 'cookies.txt');
 const YT_COOKIES = process.env.YT_COOKIES || '';
 if (YT_COOKIES) {
@@ -24,115 +22,11 @@ if (YT_COOKIES) {
 
 const UPLOAD_TIMEOUT = 120000;
 
-// 🔑 Roteador de plataformas: decide qual scraper chamar com base no domínio
-async function resolverMidia(url) {
-    const scrapr = require('@coflyn/scrapr');
-
-    // TikTok
-    if (url.includes('tiktok.com') || url.includes('vt.tiktok') || url.includes('vm.tiktok')) {
-        return await tentarScrapers(url, [
-            scrapr.tiktok.tiktokio,
-            scrapr.tiktok.snaptik,
-            scrapr.tiktok.ssstik,
-            scrapr.tiktok.savetik
-        ]);
-    }
-    // Instagram
-    if (url.includes('instagram.com')) {
-        return await tentarScrapers(url, [
-            scrapr.instagram.snapinsta,
-            scrapr.instagram.direct,
-            scrapr.instagram.snapsave
-        ]);
-    }
-    // Twitter / X
-    if (url.includes('twitter.com') || url.includes('x.com')) {
-        return await tentarScrapers(url, [
-            scrapr.twitter.direct,
-            scrapr.twitter.tweeload,
-            scrapr.twitter.tvd,
-            scrapr.twitter.savetwt
-        ]);
-    }
-    // Facebook
-    if (url.includes('facebook.com') || url.includes('fb.watch')) {
-        return await tentarScrapers(url, [
-            scrapr.facebook.snapsave,
-            scrapr.facebook.fdown
-        ]);
-    }
-    // YouTube — deixa para o yt-dlp (mais confiável)
-    if (url.includes('youtube.com') || url.includes('youtu.be')) {
-        return null;
-    }
-    // Spotify
-    if (url.includes('spotify.com')) {
-        return await tentarScrapers(url, [scrapr.spotify.spotisaver]);
-    }
-    // SoundCloud
-    if (url.includes('soundcloud.com')) {
-        return await tentarScrapers(url, [scrapr.soundcloud.klickaud]);
-    }
-    // Apple Music
-    if (url.includes('music.apple.com')) {
-        return await tentarScrapers(url, [scrapr.applemusic.aplmate]);
-    }
-    // Bilibili
-    if (url.includes('bilibili.com') || url.includes('b23.tv')) {
-        return await tentarScrapers(url, [scrapr.bilibili.direct]);
-    }
-    // Douyin
-    if (url.includes('douyin.com')) {
-        return await tentarScrapers(url, [scrapr.douyin.direct]);
-    }
-    // TeraBox
-    if (url.includes('terabox.com')) {
-        return await tentarScrapers(url, [scrapr.terabox.sechno]);
-    }
-    // Reddit
-    if (url.includes('reddit.com')) {
-        return await tentarScrapers(url, [scrapr.reddit.direct]);
-    }
-    // Pinterest
-    if (url.includes('pinterest.com')) {
-        return await tentarScrapers(url, [scrapr.pinterest.direct]);
-    }
-    // Pixiv
-    if (url.includes('pixiv.net')) {
-        return await tentarScrapers(url, [scrapr.pixiv.ajax]);
-    }
-    // RedNote
-    if (url.includes('xiaohongshu.com') || url.includes('rednote')) {
-        return await tentarScrapers(url, [scrapr.rednote.direct]);
-    }
-    // Bandcamp
-    if (url.includes('bandcamp.com')) {
-        return await tentarScrapers(url, [scrapr.bandcamp.direct, scrapr.bandcamp.bandcampdownloader]);
-    }
-    // MediaFire
-    if (url.includes('mediafire.com')) {
-        return await tentarScrapers(url, [scrapr.resolver.mediafire]);
-    }
-
-    // Plataforma não suportada — deixa para o yt-dlp
-    return null;
-}
-
-async function tentarScrapers(url, scrapers) {
-    for (const fn of scrapers) {
-        try {
-            const res = await fn(url);
-            if (res.status && res.result?.downloads?.length) {
-                return res.result;
-            }
-        } catch (e) { /* tenta próximo */ }
-    }
-    throw new Error('Todos os scrapers falharam para esta plataforma');
-}
-
-// 🔑 Resolve link curto do TikTok e tenta múltiplos scrapers em cadeia
+// 🔑 Segue redirecionamento de link curto do TikTok e tenta scrapers como fallback
 async function resolverTikTok(url) {
     let urlFinal = url;
+
+    // 1. Seguir redirecionamento de link curto
     if (url.includes('vt.tiktok.com') || url.includes('vm.tiktok.com')) {
         try {
             const resp = await fetch(url, { redirect: 'follow' });
@@ -142,6 +36,8 @@ async function resolverTikTok(url) {
             console.log('[tiktok] falha ao seguir redirecionamento:', e.message);
         }
     }
+
+    // 2. Tentar scrapers como fallback
     const { tiktok } = require('@coflyn/scrapr');
     const scrapers = [
         { nome: 'tiktokio', fn: tiktok.tiktokio },
@@ -149,6 +45,7 @@ async function resolverTikTok(url) {
         { nome: 'ssstik',   fn: tiktok.ssstik   },
         { nome: 'savetik',  fn: tiktok.savetik  }
     ];
+
     for (const s of scrapers) {
         try {
             console.log('[tiktok] tentando:', s.nome);
@@ -165,7 +62,7 @@ async function resolverTikTok(url) {
     throw new Error('Todos os scrapers do TikTok falharam');
 }
 
-// 🔑 Baixa um vídeo de link — igual ao /s (yt-dlp) + roteador scrapr para plataformas suportadas
+// 🔑 Baixa vídeo de link — yt-dlp direto (igual /s original) + fallback scrapr para TikTok
 async function baixarVideoDoLink(texto, responder) {
     const matchLink = texto.match(/(https?:\/\/[^\s]+)/);
     if (!matchLink) return { erro: '❌ Nenhum link encontrado.' };
@@ -174,30 +71,26 @@ async function baixarVideoDoLink(texto, responder) {
     const videoBaixado = path.join(__dirname, 'vid_in_' + Date.now() + '.mp4');
     const cookiesArg = fs.existsSync(COOKIES_PATH) ? `--cookies "${COOKIES_PATH}"` : '';
 
-    // 1. Tentar resolver via scrapr (todas as plataformas suportadas)
-    try {
-        const result = await resolverMidia(url);
-        if (result && result.downloads && result.downloads.length > 0) {
-            // Para /vid: pegar vídeo de maior qualidade
+    // 🔑 Para TikTok: primeiro tentar resolver com scraper (link curto + fallback)
+    if (url.includes('tiktok.com') || url.includes('vt.tiktok') || url.includes('vm.tiktok')) {
+        try {
+            const result = await resolverTikTok(url);
             const videoDownload = result.downloads
                 .filter(d => d.type === 'video')
                 .sort((a, b) => (parseInt(b.quality) || 0) - (parseInt(a.quality) || 0))[0];
             if (videoDownload) {
                 url = videoDownload.url;
-                console.log('[vid] scrapr resolveu:', url);
-            } else {
-                url = result.downloads[0].url;
-                console.log('[vid] scrapr resolveu (fallback download[0]):', url);
+                console.log('[vid] TikTok resolvido via scraper:', url);
             }
+        } catch (e) {
+            console.log('[vid] scraper TikTok falhou, tentando yt-dlp:', e.message);
+            // Continua com a URL original para o yt-dlp
         }
-    } catch (e) {
-        console.log('[vid] scrapr falhou (vai tentar yt-dlp):', e.message);
-        // Não retorna erro — deixa o yt-dlp tentar com a URL original
     }
 
     url = url.replace(/\/photo\//, '/video/');
 
-    // 2. Cookies por domínio (igual ao /s)
+    // Cookies por domínio
     let cookiesParaUsar = cookiesArg;
     if (!cookiesParaUsar) {
         const cookieMap = {
@@ -224,8 +117,8 @@ async function baixarVideoDoLink(texto, responder) {
         if (fs.existsSync(cookiesPath)) cookiesParaUsar = `--cookies "${cookiesPath}"`;
     }
 
-    // 3. Comando IGUAL ao do /s
-    const cmdDownload = `${YTDLP_BIN} ${cookiesParaUsar} --ffmpeg-location "${__dirname}" -f "mp4/best" --max-filesize 25M -o "${videoBaixado}" "${url}"`;
+    // Comando yt-dlp com --referer para TikTok
+    const cmdDownload = `${YTDLP_BIN} ${cookiesParaUsar} --referer "https://www.tiktok.com/" --ffmpeg-location "${__dirname}" -f "mp4/best" --max-filesize 25M -o "${videoBaixado}" "${url}"`;
     console.log('[vid] cmdDownload =', cmdDownload);
 
     await new Promise((resolve, reject) => exec(cmdDownload, { timeout: 50000 }, (err, stdout, stderr) => {
@@ -236,6 +129,7 @@ async function baixarVideoDoLink(texto, responder) {
     if (!fs.existsSync(videoBaixado)) return { erro: '❌ Não consegui baixar esse link.' };
     return { ok: true, path: videoBaixado };
 }
+
 async function executarPlay(sock, from, msg, texto, responder) {
     if (!texto) return responder('❌ Digite o nome da música! Ex: */play Linkin Park Numb*');
     await responder('🔎 Procurando...');
@@ -390,11 +284,26 @@ async function executarSticker(sock, from, msg, texto, responder) {
 
     const matchLink = texto.match(/(https?:\/\/[^\s]+)/);
     if (matchLink && !isImage && !isVideo) {
-        const url = matchLink.shift();
+        let url = matchLink.shift();
         await responder('⏳ Baixando mídia do link...');
         const videoBaixado = path.join(__dirname, 'link_' + Date.now() + '.mp4');
         const cookiesArg = fs.existsSync(COOKIES_PATH) ? `--cookies "${COOKIES_PATH}"` : '';
-        const cmdDownload = `${YTDLP_BIN} ${cookiesArg} --ffmpeg-location "${__dirname}" -f "mp4/best" --max-filesize 25M -o "${videoBaixado}" "${url}"`;
+
+        // 🔑 Para TikTok: primeiro tentar resolver com scraper
+        if (url.includes('tiktok.com') || url.includes('vt.tiktok') || url.includes('vm.tiktok')) {
+            try {
+                const result = await resolverTikTok(url);
+                const videoDownload = result.downloads?.find(d => d.type === 'video');
+                if (videoDownload) {
+                    url = videoDownload.url;
+                    console.log('[sticker] TikTok resolvido via scraper:', url);
+                }
+            } catch (e) {
+                console.log('[sticker] scraper TikTok falhou, tentando yt-dlp:', e.message);
+            }
+        }
+
+        const cmdDownload = `${YTDLP_BIN} ${cookiesArg} --referer "https://www.tiktok.com/" --ffmpeg-location "${__dirname}" -f "mp4/best" --max-filesize 25M -o "${videoBaixado}" "${url}"`;
         exec(cmdDownload, { timeout: 50000 }, async (err, stdout, stderr) => {
             if (err || !fs.existsSync(videoBaixado)) {
                 console.log('Erro download link:', stderr || err?.message);
@@ -425,6 +334,7 @@ async function executarSticker(sock, from, msg, texto, responder) {
         }
     } catch { await responder('❌ Erro ao baixar a mídia do WhatsApp.'); }
 }
+
 // 🔑 Mapa manual de nomes PT/EN
 const CORES_MANUAIS = {
     'branco': '#FFFFFF', 'preto': '#000000', 'vermelho': '#FF0000', 'verde': '#00FF00',
@@ -585,3 +495,4 @@ async function criarStickerTexto(texto) {
 }
 
 module.exports = { executarPlay, executarSticker, baixarVideoDoLink, criarStickerTexto };
+

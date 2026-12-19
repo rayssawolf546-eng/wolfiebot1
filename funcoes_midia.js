@@ -307,9 +307,8 @@ const CORES_MANUAIS = {
 
 let CORES_LISTA = {};
 try {
-    // 🔑 Carrega direto o JSON (evita o UMD corrompido do pacote)
-    const colorNameList = require('color-name-list/dist/colornames.json');
-    CORES_LISTA = colorNameList.reduce((o, { name, hex }) => {
+    const { colornames } = require('color-name-list');
+    CORES_LISTA = colornames.reduce((o, { name, hex }) => {
         o[name.toLowerCase()] = hex.toUpperCase();
         return o;
     }, {});

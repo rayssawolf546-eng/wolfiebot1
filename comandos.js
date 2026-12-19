@@ -1196,33 +1196,35 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             await executarPlay(sock, from, msg, args.join(' '), responder);
             break;
 
-                case 's':
-        case 'fig':
-        case 'sticker': {
-            // 🔑 Parse: /s [meio|inicio|fim] [segundos]  ou  /s [segundos]
-            const partes = args.map(a => a.toLowerCase());
-            let posicao = null;   // 'meio' | 'inicio' | 'fim' | null
-            let duracao = null;   // segundos
+case 's': {
+    // Extrai parâmetros: /s [posicao] [duracao]
+    // Exemplos:
+    //   /s              → posicao=inicio, duracao=15
+    //   /s 30           → posicao=inicio, duracao=30
+    //   /s meio 30      → posicao=meio, duracao=30
+    //   /s fim 30       → posicao=fim, duracao=30
+    //   /s 300          → posicao=inicio, duracao=300 (máximo)
+    const args = textoOriginal.trim().split(/\s+/);
+    let posicao = 'inicio';
+    let duracao = 15;
 
-            for (const p of partes) {
-                if (['meio', 'inicio', 'início', 'fim'].includes(p)) {
-                    posicao = p === 'início' ? 'inicio' : p;
-                } else if (/^\d+$/.test(p)) {
-                    const n = parseInt(p);
-                    if (n > 0 && n <= 300) duracao = n;
-                }
-            }
+    // Verifica se o primeiro argumento é uma posição
+    if (['inicio', 'meio', 'fim'].includes(args[1]?.toLowerCase())) {
+        posicao = args[1].toLowerCase();
+        duracao = parseInt(args[2]) || 15;
+    } else if (args[1]) {
+        // Se não é posição, assume que é a duração
+        duracao = parseInt(args[1]) || 15;
+    }
 
-            // Monta o texto que o funcoes_midia vai interpretar
-            // Ex: "meio:30" | "inicio:15" | "fim:20" | "60" | ""
-            let opcoes = '';
-            if (posicao && duracao) opcoes = posicao + ':' + duracao;
-            else if (posicao) opcoes = posicao + ':10';      // padrão 10s
-            else if (duracao) opcoes = 'inicio:' + duracao;  // só número = do início
+    // Limita a 300 segundos (5 minutos)
+    duracao = Math.min(Math.max(1, duracao), 300);
 
-            await executarSticker(sock, from, msg, opcoes, responder);
-            break;
-        }
+    // Chama a função
+    const { executarSticker } = require('./funcoes_midia');
+    await executarSticker(sock, from, msg, inputPath, responder, posicao, duracao);
+    break;
+}
 
 case 'vid':
 case 'video': {

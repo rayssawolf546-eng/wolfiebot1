@@ -176,9 +176,37 @@ async function executarPlay(sock, from, msg, texto, responder) {
     }
 }
 
-// ========== Figurinha de vídeo (COM SOM) — versão original ==========
 
-async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder, posicao = null, duracao = 10) {
+// ========== Detecção confiável de áudio ==========
+async function temAudioNoVideo(inputPath) {
+    try {
+        const { stdout } = await execAsync(
+            `${FFPROBE_BIN} -v error -select_streams a -show_entries stream=index -of default=noprint_wrappers=1:nokey=1 "${inputPath}"`,
+            { timeout: 15000 }
+        );
+        return stdout.toString().trim().length > 0;
+    } catch (e) {
+        console.log('[sticker] ffprobe áudio falhou:', e.message);
+        return false;
+    }
+}
+
+// ========== Duração total do vídeo ==========
+async function getDuracaoTotal(inputPath) {
+    try {
+        const { stdout } = await execAsync(
+            `${FFPROBE_BIN} -v error -show_entries format=duration -of csv=p=0 "${inputPath}"`,
+            { timeout: 15000 }
+        );
+        return parseFloat(stdout.toString().trim()) || 0;
+    } catch (e) {
+        console.log('[sticker] ffprobe duração falhou:', e.message);
+        return 0;
+    }
+}
+
+// ========== Processar vídeo para figurinha (com ou sem som) ==========
+async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder, duracao = 20, posicao = 'inicio') {
     let videoCortado = null;
     try {
         const isGif = inputPath.toLowerCase().endsWith('.gif');
@@ -186,7 +214,11 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
             await responder('🎬 Criando figurinha...');
             try {
                 const gifBuffer = fs.readFileSync(inputPath);
-                const result = await StickEngine.create(gifBuffer, { fit: 'cover', cropBorders: false });
+                const result = await StickEngine.create(gifBuffer, {
+                    fit: 'cover',
+                    cropBorders: false,
+                    maxDuration: duracao
+                });
                 await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
             } catch (e) {
                 console.log('[sticker] erro stickengine gif:', e.message);
@@ -195,33 +227,10 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
             return;
         }
 
-        // Verifica se tem áudio
-        let temAudio = false;
-        try {
-            const { stdout } = await execAsync(
-                `${FFPROBE_BIN} -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "${inputPath}"`,
-                { timeout: 15000 }
-            );
-            temAudio = stdout.toString().trim().includes('audio');
-        } catch (e) {
-            console.log('[sticker] ffprobe falhou:', e.message);
-            temAudio = false;
-        }
+        const temAudio = await temAudioNoVideo(inputPath);
+        const duracaoTotal = await getDuracaoTotal(inputPath);
 
-        // Duração total
-        let duracaoTotal = 0;
-        try {
-            const { stdout } = await execAsync(
-                `${FFPROBE_BIN} -v error -show_entries format=duration -of csv=p=0 "${inputPath}"`,
-                { timeout: 15000 }
-            );
-            duracaoTotal = parseFloat(stdout.toString().trim()) || 0;
-        } catch (e) {
-            console.log('[sticker] ffprobe duração falhou:', e.message);
-            duracaoTotal = 0;
-        }
-
-        // Posição do corte
+        // Calcula o ponto de corte
         let ss = 0;
         if (posicao === 'meio' && duracaoTotal > 0) {
             ss = Math.max(0, Math.floor(duracaoTotal / 2) - Math.floor(duracao / 2));
@@ -237,8 +246,8 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
         );
 
         if (temAudio) {
+            // COM som → wa-sound-sticker
             await responder('🎬🔊 Criando figurinha com som...');
-            // ✅ wa-sound-sticker@1.0.1 usa sendSoundSticker (COM SOM) — versão original
             try {
                 const { sendSoundSticker } = await import('wa-sound-sticker');
                 await sendSoundSticker(sock, from, {
@@ -250,19 +259,33 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
                 });
             } catch (e) {
                 console.log('[sticker] sendSoundSticker falhou:', e.message);
-                // Fallback: figurinha comum
+                // Fallback: tenta StickEngine
                 try {
-                    const result = await StickEngine.create(fs.readFileSync(videoCortado), { fit: 'cover' });
+                    const result = await StickEngine.create(fs.readFileSync(videoCortado), {
+                        fit: 'cover',
+                        maxDuration: duracao
+                    });
                     await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
                 } catch (e2) {
-                    console.log('[sticker] fallback figurinha comum falhou:', e2.message);
+                    console.log('[sticker] fallback falhou:', e2.message);
                     await responder('❌ Falha ao criar figurinha com som.');
                 }
             }
         } else {
+            // SEM som → StickEngine
             await responder('🎬 Criando figurinha...');
-            const result = await StickEngine.create(fs.readFileSync(videoCortado), { fit: 'cover' });
-            await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
+            try {
+                const result = await StickEngine.create(fs.readFileSync(videoCortado), {
+                    fit: 'cover',
+                    cropBorders: false,
+                    fps: 15,
+                    maxDuration: duracao
+                });
+                await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
+            } catch (e) {
+                console.log('[sticker] erro stickengine vídeo:', e.message);
+                await responder('❌ Falha ao criar figurinha.');
+            }
         }
     } catch (e) {
         console.log('[sticker] erro geral:', e.message);
@@ -271,66 +294,32 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
         if (videoCortado && fs.existsSync(videoCortado)) {
             try { fs.unlinkSync(videoCortado); } catch {}
         }
+        if (inputPath && fs.existsSync(inputPath)) {
+            try { fs.unlinkSync(inputPath); } catch {}
+        }
     }
 }
 
-// ========== Executar Sticker (timer fixo de 20s) ==========
-
+// ========== Executar Sticker (ponto de entrada) ==========
 async function executarSticker(sock, from, msg, inputPath, responder, posicao = 'inicio', duracao = 20) {
-    // Timer fixo de 20 segundos
-    const DURACAO_FIXA = 20;
-
-    console.log('[sticker] posicao:', posicao, '| duracao fixa:', DURACAO_FIXA, 's');
+    console.log('[sticker] posicao:', posicao, '| duracao:', duracao, 's');
 
     try {
-        const isGif = inputPath.toLowerCase().endsWith('.gif');
-        if (isGif) {
+        // GIF
+        if (inputPath.toLowerCase().endsWith('.gif')) {
             await responder('🎬 Criando figurinha...');
             const gifBuffer = fs.readFileSync(inputPath);
             const result = await StickEngine.create(gifBuffer, {
                 fit: 'cover',
                 cropBorders: false,
-                maxDuration: DURACAO_FIXA
+                maxDuration: duracao
             });
             await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
             return;
         }
 
-        // Calcula o startTime baseado na posição
-        let startTime = 0;
-
-        if (posicao === 'meio' || posicao === 'fim') {
-            try {
-                const { stdout } = await execAsync(
-                    `${FFPROBE_BIN} -v error -show_entries format=duration -of csv=p=0 "${inputPath}"`,
-                    { timeout: 15000 }
-                );
-                const duracaoTotal = parseFloat(stdout.toString().trim()) || 0;
-
-                if (posicao === 'meio' && duracaoTotal > 0) {
-                    startTime = Math.max(0, Math.floor(duracaoTotal / 2) - Math.floor(DURACAO_FIXA / 2));
-                } else if (posicao === 'fim' && duracaoTotal > 0) {
-                    startTime = Math.max(0, Math.floor(duracaoTotal - DURACAO_FIXA));
-                }
-            } catch (e) {
-                console.log('[sticker] ffprobe falhou, usando inicio:', e.message);
-                startTime = 0;
-            }
-        }
-
-        await responder(`🎬 Criando figurinha (${posicao}, ${DURACAO_FIXA}s)...`);
-
-        // API do StickEngine 4.2.4: startTime e maxDuration direto nas opções
-        const videoBuffer = fs.readFileSync(inputPath);
-        const result = await StickEngine.create(videoBuffer, {
-            fit: 'cover',
-            cropBorders: false,
-            fps: 15,
-            startTime: startTime,
-            maxDuration: DURACAO_FIXA
-        });
-
-        await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
+        // Vídeo (com ou sem som) → delega para processarVideoParaFigurinha
+        await processarVideoParaFigurinha(sock, from, msg, inputPath, responder, duracao, posicao);
 
     } catch (e) {
         console.log('[sticker] erro geral:', e.message);

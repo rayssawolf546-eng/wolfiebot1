@@ -316,7 +316,6 @@ try {
 } catch (e) {
     console.log('[ttp] color-name-list não instalado. Use: npm install color-name-list');
 }
-
 function resolverCor(cor) {
     const c = String(cor || '').trim();
     if (!c) return { erro: 'Cor vazia.' };

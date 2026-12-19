@@ -1979,8 +1979,8 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
         }
 
         case 'work':
-        case 'trabalhar': {
-            const res = eco.trabalhar(sender);
+case 'trabalhar': {
+    const res = eco.trabalhar(sender, from);  // ← passa o from
             if (res.erro) return responder('❌ ' + res.erro);
             await responder(sortearFrase(FRASES_WORK, res.ganho));
             break;
@@ -2025,39 +2025,31 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             break;
         }
 
-        case 'ga':
-        case 'goodaction': {
-            const valor = parseInt(args[0]) || 50;
-            const user = eco.getUser(sender, from);
-            if (user.carteira < valor) return responder('❌ Você não tem moedas suficientes.');
-            user.carteira -= valor;
-            eco.salvar();
-            const frases = [
-                '😇 Você fez uma boa ação e doou *' + valor + ' moedas*!',
-                '🤝 Você ajudou alguém e deu *' + valor + ' moedas*!',
-                '❤️ Você foi solidário e doou *' + valor + ' moedas*!'
-            ];
-            await responder(frases[Math.floor(Math.random() * frases.length)]);
-            break;
-        }
+       case 'ga':
+case 'goodaction': {
+    const res = eco.goodAction(sender);
+    if (res.erro) return responder('❌ ' + res.erro);
+    await responder('💚 *BOA AÇÃO* 💚\n\n' + res.frase);
+    break;
+}
 
-        case 'ba':
-        case 'badaction': {
-            const user = eco.getUser(sender, from);
-            const chancePrisao = Math.random() < 0.3;
-            if (chancePrisao) {
-                const horas = Math.floor(Math.random() * 3) + 1;
-                eco.prender(sender, 'Má ação', horas, from);
-                const fianca = eco.valorFianca(sender, from);
-                await responder('🚔 Você foi preso por má ação! Fiança: *' + fianca + ' moedas*. Tempo: ' + horas + 'h');
-            } else {
-                const ganho = Math.floor(Math.random() * 40) + 10;
-                user.carteira += ganho;
-                eco.salvar();
-                await responder('😈 Você fez uma má ação e ganhou *' + ganho + ' moedas*... mas cuidado!');
-            }
-            break;
-        }
+     case 'ba':
+case 'badaction': {
+    const res = eco.badAction(sender, from);
+    if (res.erro) return responder('❌ ' + res.erro);
+    if (res.tipo === 'prisao') {
+        await responder(
+            '🚔 *VOCÊ FOI PRESO!* 🚔\n\n' +
+            '📋 Motivo: ' + res.motivo + '\n' +
+            '⏳ Tempo: ' + res.horas + 'h\n' +
+            '💰 Fiança: *' + res.fianca + ' moedas*\n\n' +
+            '💡 Use */pagar @pessoa* (ou responda a mensagem dela) para pagar sua fiança.'
+        );
+    } else {
+        await responder('😈 *MÁ AÇÃO* 😈\n\n' + res.frase);
+    }
+    break;
+}
 
         case 'pagar': {
             const alvo = msg.message.extendedTextMessage?.contextInfo?.mentionedJid?.[0]

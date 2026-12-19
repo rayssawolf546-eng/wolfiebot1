@@ -1197,32 +1197,41 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             break;
 
 case 's': {
-    // Extrai parâmetros: /s [posicao] [duracao]
-    // Exemplos:
-    //   /s              → posicao=inicio, duracao=15
-    //   /s 30           → posicao=inicio, duracao=30
-    //   /s meio 30      → posicao=meio, duracao=30
-    //   /s fim 30       → posicao=fim, duracao=30
-    //   /s 300          → posicao=inicio, duracao=300 (máximo)
-    const args = textoOriginal.trim().split(/\s+/);
+    // Extrai parâmetros: /s [posicao]
+    // Exemplos: /s, /s meio, /s fim
+    const args = (texto || '').trim().split(/\s+/);
     let posicao = 'inicio';
-    let duracao = 15;
 
-    // Verifica se o primeiro argumento é uma posição
-    if (['inicio', 'meio', 'fim'].includes(args[1]?.toLowerCase())) {
+    if (['meio', 'fim'].includes(args[1]?.toLowerCase())) {
         posicao = args[1].toLowerCase();
-        duracao = parseInt(args[2]) || 15;
-    } else if (args[1]) {
-        // Se não é posição, assume que é a duração
-        duracao = parseInt(args[1]) || 15;
     }
 
-    // Limita a 300 segundos (5 minutos)
-    duracao = Math.min(Math.max(1, duracao), 300);
+    // Verifica se tem mídia na mensagem
+    const msgMedia = msg.message?.videoMessage || msg.message?.imageMessage ||
+                     msg.message?.documentMessage || msg.message?.documentWithCaptionMessage;
 
-    // Chama a função
-    const { executarSticker } = require('./funcoes_midia');
-    await executarSticker(sock, from, msg, inputPath, responder, posicao, duracao);
+    if (!msgMedia) {
+        return responder('❌ Envie um vídeo ou GIF junto com o comando /s');
+    }
+
+    try {
+        const { downloadMediaMessage } = require('@whiskeysockets/baileys');
+        const buffer = await downloadMediaMessage(msg, 'buffer', {}, {
+            logger: console,
+            reuploadRequest: sock.updateMediaMessage
+        });
+
+        const inputPath = path.join(__dirname, 'input_' + Date.now() + '.mp4');
+        fs.writeFileSync(inputPath, buffer);
+
+        const { executarSticker } = require('./funcoes_midia');
+        await executarSticker(sock, from, msg, inputPath, responder, posicao);
+
+        if (fs.existsSync(inputPath)) fs.unlinkSync(inputPath);
+    } catch (e) {
+        console.log('[s] erro:', e.message);
+        await responder('❌ Falha ao processar o vídeo.');
+    }
     break;
 }
 

@@ -143,7 +143,6 @@
     "win-guid": "^0.2.1",
     "ws": "^8.23.2",
     "yt-search": "^2.13.1"
-"@satorufx/mediadownloader": "^1.1.0"
   },
   "scripts": {
     "start": "node index.js"

@@ -2015,7 +2015,76 @@ case 'video': {
             await responder('✅ Você deu *' + valor + ' moedas* para @' + alvoKey + '!\n\n💰 Seu saldo: *' + u.carteira + ' moedas*', [mencaoJid]);
             break;
         }
+async function executarSticker(sock, from, msg, inputPath, responder, posicao = 'inicio', duracao = 20) {
+    const DURACAO_FIXA = 20;
 
+    try {
+        // Verifica se tem áudio
+        let temAudio = false;
+        try {
+            const { stdout } = await execAsync(
+                `${FFPROBE_BIN} -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "${inputPath}"`,
+                { timeout: 15000 }
+            );
+            temAudio = stdout.toString().trim().includes('audio');
+        } catch (e) {
+            temAudio = false;
+        }
+
+        // Calcula startTime
+        let startTime = 0;
+        if (posicao === 'meio' || posicao === 'fim') {
+            try {
+                const { stdout } = await execAsync(
+                    `${FFPROBE_BIN} -v error -show_entries format=duration -of csv=p=0 "${inputPath}"`,
+                    { timeout: 15000 }
+                );
+                const duracaoTotal = parseFloat(stdout.toString().trim()) || 0;
+                if (posicao === 'meio' && duracaoTotal > 0) {
+                    startTime = Math.max(0, Math.floor(duracaoTotal / 2) - Math.floor(DURACAO_FIXA / 2));
+                } else if (posicao === 'fim' && duracaoTotal > 0) {
+                    startTime = Math.max(0, Math.floor(duracaoTotal - DURACAO_FIXA));
+                }
+            } catch (e) { startTime = 0; }
+        }
+
+        // Corta o vídeo
+        const videoCortado = path.join(__dirname, 'corte_' + Date.now() + '.mp4');
+        await execAsync(
+            `${FFMPEG_BIN} -y -ss ${startTime} -i "${inputPath}" -t ${DURACAO_FIXA} -c copy "${videoCortado}"`,
+            { timeout: 30000 }
+        );
+
+        if (temAudio) {
+            await responder(`🎬🔊 Criando figurinha com som (${posicao}, ${DURACAO_FIXA}s)...`);
+            try {
+                const { sendSoundSticker } = await import('wa-sound-sticker');
+                await sendSoundSticker(sock, from, {
+                    filePath: videoCortado,
+                    useVideoAudio: true,
+                    fit: 'cover',
+                    packName: 'WolfieBot',
+                    publisher: 'WolfieBot',
+                });
+            } catch (e) {
+                console.log('[sticker] sendSoundSticker falhou:', e.message);
+                const result = await StickEngine.create(fs.readFileSync(videoCortado), { fit: 'cover' });
+                await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
+            }
+        } else {
+            await responder(`🎬 Criando figurinha (${posicao}, ${DURACAO_FIXA}s)...`);
+            const result = await StickEngine.create(fs.readFileSync(videoCortado), {
+                fit: 'cover', fps: 15, startTime: 0, maxDuration: DURACAO_FIXA
+            });
+            await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
+        }
+
+        if (fs.existsSync(videoCortado)) fs.unlinkSync(videoCortado);
+    } catch (e) {
+        console.log('[sticker] erro geral:', e.message);
+        await responder('❌ Falha ao processar o vídeo.');
+    }
+}
         case 'ga': {
             if (!args[0]) {
                 const acoes = [

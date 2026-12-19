@@ -1034,19 +1034,90 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             break;
         }
 
-        case 'velha': {
-            if (!cfg.jogos) return responder('🚫 Os jogos estão desligados neste chat! Use /jogoson.');
-            if (partidasVelha.has(from)) return responder('⚠️ Já tem um jogo da velha rolando neste chat! Termina ou manda /parar.');
-            const oponente = msg.message.extendedTextMessage?.contextInfo?.participant || msg.message.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
-            if (!oponente || normalizarId(oponente) === normalizarId(sender)) return responder('❌ Marque alguém ou responda a mensagem com /velha!');
-            const oponenteNome = '@' + normalizarId(oponente);
-            const tab = Array(9).fill(null);
-            const jx = normalizarId(sender);
-            const jo = normalizarId(oponente);
-            partidasVelha.set(from, { jogadorX: jx, jogadorO: jo, vez: jx, tabuleiro: tab });
-            await responder('🎮 JOGO DA VELHA!\n❌ @' + jx + ' vs ⭕ ' + oponenteNome + '\n\n' + formatarTabuleiro(tab) + '\n\n👉 @' + jx + ' começa! Digite um número de 1 a 9.', [sender, oponente]);
-            break;
+     case 'velha': {
+    if (!cfg.jogos) return responder('🚫 Os jogos estão desligados neste chat! Use /jogoson.');
+    if (partidasVelha.has(from)) return responder('⚠️ Já tem um jogo da velha rolando neste chat! Termina ou manda /parar.');
+
+    // Pega o oponente: menção ou resposta
+    const contextInfo = msg.message.extendedTextMessage?.contextInfo;
+    let oponente = contextInfo?.mentionedJid?.[0] || contextInfo?.participant;
+    if (!oponente || normalizarId(oponente) === normalizarId(sender)) {
+        return responder('❌ Marque alguém ou responda a mensagem com /velha!');
+    }
+
+    // 🔑 Resolve LID → PN (número de telefone) se necessário
+    let oponenteJid = oponente;
+    if (oponente.endsWith('@lid')) {
+        try {
+            // 1. Tenta participantAlt da mensagem (já traz o PN em alguns casos)
+            const alt = contextInfo?.participantAlt;
+            if (alt && !alt.endsWith('@lid')) {
+                oponenteJid = alt;
+            } else {
+                // 2. Tenta getPNForLID do Baileys
+                const pn = await sock.signalRepository?.lidMapping?.getPNForLID?.(oponente);
+                if (pn) {
+                    oponenteJid = pn;
+                } else {
+                    return responder('❌ Não consegui identificar essa pessoa. Responda a mensagem dela com /velha ou marque pelo número.');
+                }
+            }
+        } catch (e) {
+            console.log('[velha] erro ao resolver LID:', e.message);
+            return responder('❌ Não consegui identificar essa pessoa. Responda a mensagem dela com /velha ou marque pelo número.');
         }
+    }
+
+    // 🔑 Monta o nome: usa o nome do grupo se disponível, senão o número
+    let oponenteNome = '@' + normalizarId(oponenteJid);
+    let mencoes = [sender, oponenteJid];
+
+    try {
+        const meta = await sock.groupMetadata(from);
+        // Procura o participante pelo PN ou pelo LID
+        const p = meta.participants.find(x =>
+            normalizarId(x.id) === normalizarId(oponenteJid) ||
+            normalizarId(x.jid) === normalizarId(oponenteJid) ||
+            normalizarId(x.lid) === normalizarId(oponente)
+        );
+        if (p) {
+            // Usa o nome do grupo se existir
+            const nome = p.name || p.notify;
+            if (nome) oponenteNome = nome;
+            // Se o participante tem PN, usa ele nas menções
+            const pn = p.jid || p.phoneNumber || p.id;
+            if (pn && !pn.endsWith('@lid')) {
+                oponenteJid = pn;
+                mencoes = [sender, oponenteJid];
+            }
+        }
+    } catch (e) {
+        console.log('[velha] erro ao buscar metadata:', e.message);
+    }
+
+    const tab = Array(9).fill(null);
+    const jx = normalizarId(sender);
+    const jo = normalizarId(oponenteJid);
+
+    partidasVelha.set(from, {
+        jogadorX: jx,
+        jogadorO: jo,
+        vez: jx,
+        tabuleiro: tab
+    });
+
+    // 🔑 Monta a mensagem com @número (o WhatsApp resolve para o nome automaticamente)
+    const iconeX = '❌';
+    const iconeO = '⭕';
+    await responder(
+        '🎮 *JOGO DA VELHA!*\n' +
+        iconeX + ' @' + jx + ' vs ' + iconeO + ' ' + oponenteNome + '\n\n' +
+        formatarTabuleiro(tab) + '\n\n' +
+        '👉 @' + jx + ' começa! Digite um número de 1 a 9.',
+        mencoes
+    );
+    break;
+}
 
         case 'bandeira': {
             if (!cfg.jogos) return responder('🚫 Os jogos estão desligados neste chat! Use /jogoson.');

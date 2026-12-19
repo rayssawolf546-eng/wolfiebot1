@@ -1034,84 +1034,72 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             break;
         }
 
-     case 'velha': {
+case 'velha': {
     if (!cfg.jogos) return responder('🚫 Os jogos estão desligados neste chat! Use /jogoson.');
     if (partidasVelha.has(from)) return responder('⚠️ Já tem um jogo da velha rolando neste chat! Termina ou manda /parar.');
 
-    // Pega o oponente: menção ou resposta
     const contextInfo = msg.message.extendedTextMessage?.contextInfo;
     let oponente = contextInfo?.mentionedJid?.[0] || contextInfo?.participant;
     if (!oponente || normalizarId(oponente) === normalizarId(sender)) {
         return responder('❌ Marque alguém ou responda a mensagem com /velha!');
     }
 
-    // 🔑 Resolve LID → PN (número de telefone) se necessário
-    let oponenteJid = oponente;
-    if (oponente.endsWith('@lid')) {
+    // 🔑 Resolve o JID do oponente para LID (é o que o WhatsApp usa para renderizar o nome)
+    let oponenteLid = oponente;
+    if (!oponente.endsWith('@lid')) {
         try {
-            // 1. Tenta participantAlt da mensagem (já traz o PN em alguns casos)
-            const alt = contextInfo?.participantAlt;
-            if (alt && !alt.endsWith('@lid')) {
-                oponenteJid = alt;
-            } else {
-                // 2. Tenta getPNForLID do Baileys
-                const pn = await sock.signalRepository?.lidMapping?.getPNForLID?.(oponente);
-                if (pn) {
-                    oponenteJid = pn;
-                } else {
-                    return responder('❌ Não consegui identificar essa pessoa. Responda a mensagem dela com /velha ou marque pelo número.');
-                }
-            }
+            const lid = await sock.signalRepository?.lidMapping?.getLIDForPN?.(oponente);
+            if (lid) oponenteLid = lid;
         } catch (e) {
-            console.log('[velha] erro ao resolver LID:', e.message);
-            return responder('❌ Não consegui identificar essa pessoa. Responda a mensagem dela com /velha ou marque pelo número.');
+            console.log('[velha] erro ao resolver LID do oponente:', e.message);
         }
     }
 
-    // 🔑 Monta o nome: usa o nome do grupo se disponível, senão o número
-    let oponenteNome = '@' + normalizarId(oponenteJid);
-    let mencoes = [sender, oponenteJid];
+    // 🔑 Resolve o JID do sender para LID
+    let senderLid = sender;
+    if (!sender.endsWith('@lid')) {
+        try {
+            const lid = await sock.signalRepository?.lidMapping?.getLIDForPN?.(sender);
+            if (lid) senderLid = lid;
+        } catch (e) {
+            console.log('[velha] erro ao resolver LID do sender:', e.message);
+        }
+    }
 
+    // Busca o nome do grupo para exibir
+    let oponenteNome = '@' + normalizarId(oponenteLid);
     try {
         const meta = await sock.groupMetadata(from);
-        // Procura o participante pelo PN ou pelo LID
         const p = meta.participants.find(x =>
-            normalizarId(x.id) === normalizarId(oponenteJid) ||
-            normalizarId(x.jid) === normalizarId(oponenteJid) ||
-            normalizarId(x.lid) === normalizarId(oponente)
+            normalizarId(x.id) === normalizarId(oponente) ||
+            normalizarId(x.jid) === normalizarId(oponente) ||
+            normalizarId(x.lid) === normalizarId(oponenteLid)
         );
         if (p) {
-            // Usa o nome do grupo se existir
-            const nome = p.name || p.notify;
-            if (nome) oponenteNome = nome;
-            // Se o participante tem PN, usa ele nas menções
-            const pn = p.jid || p.phoneNumber || p.id;
-            if (pn && !pn.endsWith('@lid')) {
-                oponenteJid = pn;
-                mencoes = [sender, oponenteJid];
-            }
+            oponenteNome = p.name || p.notify || ('@' + normalizarId(oponenteLid));
         }
-    } catch (e) {
-        console.log('[velha] erro ao buscar metadata:', e.message);
-    }
+    } catch {}
 
     const tab = Array(9).fill(null);
-    const jx = normalizarId(sender);
-    const jo = normalizarId(oponenteJid);
+    const jx = normalizarId(senderLid);
+    const jo = normalizarId(oponenteLid);
 
     partidasVelha.set(from, {
         jogadorX: jx,
         jogadorO: jo,
+        jogadorX_LID: senderLid,
+        jogadorO_LID: oponenteLid,
         vez: jx,
+        vez_LID: senderLid,
         tabuleiro: tab
     });
 
-    // 🔑 Monta a mensagem com @número (o WhatsApp resolve para o nome automaticamente)
-    const iconeX = '❌';
-    const iconeO = '⭕';
+    // 🔑 Menção pelo LID (é o que renderiza o nick no WhatsApp)
+    const mencoes = [senderLid, oponenteLid];
+
     await responder(
         '🎮 *JOGO DA VELHA!*\n' +
-        iconeX + ' @' + jx + ' vs ' + iconeO + ' ' + oponenteNome + '\n\n' +
+        '❌ @' + jx + ' vs ⭕ @' + jo + '\n\n' +
         formatarTabuleiro(tab) + '\n\n' +
         '👉 @' + jx + ' começa! Digite um número de 1 a 9.',
         mencoes

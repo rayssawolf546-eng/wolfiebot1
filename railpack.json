@@ -5,12 +5,6 @@
       "commands": [
         "npm install --legacy-peer-deps"
       ]
-    },
-    "build": {
-      "inputs": [{ "step": "install" }],
-      "commands": [
-        "npm install --legacy-peer-deps"
-      ]
     }
   }
 }

@@ -1196,43 +1196,75 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             await executarPlay(sock, from, msg, args.join(' '), responder);
             break;
 
-case 's': {
-    // Extrai parâmetros: /s [posicao]
-    // Exemplos: /s, /s meio, /s fim
-    const args = (texto || '').trim().split(/\s+/);
-    let posicao = 'inicio';
-
-    if (['meio', 'fim'].includes(args[1]?.toLowerCase())) {
-        posicao = args[1].toLowerCase();
-    }
-
-    // Verifica se tem mídia na mensagem
-    const msgMedia = msg.message?.videoMessage || msg.message?.imageMessage ||
-                     msg.message?.documentMessage || msg.message?.documentWithCaptionMessage;
-
-    if (!msgMedia) {
-        return responder('❌ Envie um vídeo ou GIF junto com o comando /s');
-    }
+async function executarSticker(sock, from, msg, inputPath, responder, posicao = 'inicio', duracao = 20) {
+    const DURACAO_FIXA = 20;
 
     try {
-        const { downloadMediaMessage } = require('@whiskeysockets/baileys');
-        const buffer = await downloadMediaMessage(msg, 'buffer', {}, {
-            logger: console,
-            reuploadRequest: sock.updateMediaMessage
-        });
+        // Verifica se tem áudio
+        let temAudio = false;
+        try {
+            const { stdout } = await execAsync(
+                `${FFPROBE_BIN} -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "${inputPath}"`,
+                { timeout: 15000 }
+            );
+            temAudio = stdout.toString().trim().includes('audio');
+        } catch (e) {
+            temAudio = false;
+        }
 
-        const inputPath = path.join(__dirname, 'input_' + Date.now() + '.mp4');
-        fs.writeFileSync(inputPath, buffer);
+        // Calcula startTime
+        let startTime = 0;
+        if (posicao === 'meio' || posicao === 'fim') {
+            try {
+                const { stdout } = await execAsync(
+                    `${FFPROBE_BIN} -v error -show_entries format=duration -of csv=p=0 "${inputPath}"`,
+                    { timeout: 15000 }
+                );
+                const duracaoTotal = parseFloat(stdout.toString().trim()) || 0;
+                if (posicao === 'meio' && duracaoTotal > 0) {
+                    startTime = Math.max(0, Math.floor(duracaoTotal / 2) - Math.floor(DURACAO_FIXA / 2));
+                } else if (posicao === 'fim' && duracaoTotal > 0) {
+                    startTime = Math.max(0, Math.floor(duracaoTotal - DURACAO_FIXA));
+                }
+            } catch (e) { startTime = 0; }
+        }
 
-        const { executarSticker } = require('./funcoes_midia');
-        await executarSticker(sock, from, msg, inputPath, responder, posicao);
+        // Corta o vídeo
+        const videoCortado = path.join(__dirname, 'corte_' + Date.now() + '.mp4');
+        await execAsync(
+            `${FFMPEG_BIN} -y -ss ${startTime} -i "${inputPath}" -t ${DURACAO_FIXA} -c copy "${videoCortado}"`,
+            { timeout: 30000 }
+        );
 
-        if (fs.existsSync(inputPath)) fs.unlinkSync(inputPath);
+        if (temAudio) {
+            await responder(`🎬🔊 Criando figurinha com som (${posicao}, ${DURACAO_FIXA}s)...`);
+            try {
+                const { sendSoundSticker } = await import('wa-sound-sticker');
+                await sendSoundSticker(sock, from, {
+                    filePath: videoCortado,
+                    useVideoAudio: true,
+                    fit: 'cover',
+                    packName: 'WolfieBot',
+                    publisher: 'WolfieBot',
+                });
+            } catch (e) {
+                console.log('[sticker] sendSoundSticker falhou:', e.message);
+                const result = await StickEngine.create(fs.readFileSync(videoCortado), { fit: 'cover' });
+                await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
+            }
+        } else {
+            await responder(`🎬 Criando figurinha (${posicao}, ${DURACAO_FIXA}s)...`);
+            const result = await StickEngine.create(fs.readFileSync(videoCortado), {
+                fit: 'cover', fps: 15, startTime: 0, maxDuration: DURACAO_FIXA
+            });
+            await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
+        }
+
+        if (fs.existsSync(videoCortado)) fs.unlinkSync(videoCortado);
     } catch (e) {
-        console.log('[s] erro:', e.message);
+        console.log('[sticker] erro geral:', e.message);
         await responder('❌ Falha ao processar o vídeo.');
     }
-    break;
 }
 
 case 'vid':

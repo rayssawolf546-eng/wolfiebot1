@@ -141,9 +141,9 @@
     "whatsapp-rust-bridge": "^0.5.4",
     "whatwg-encoding": "^3.1.1",
     "whatwg-mimetype": "^4.0.0",
-    "win-guid": "^0.2.1",
+       "win-guid": "^0.2.1",
     "ws": "^8.23.2",
-    "yt-search": "^2.13.1"
+    "yt-search": "^2.13.1",
     "rahad-all-downloader-v2": "^1.0.0"
   },
   "scripts": {

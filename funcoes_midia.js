@@ -22,25 +22,27 @@ if (YT_COOKIES) {
 
 const UPLOAD_TIMEOUT = 120000;
 
-// 🔑 核心：用 mediadownloader 解析链接（TikTok 最可靠）
-async function resolverLinkComMediadownloader(url) {
+// 🔑 用 rahad-all-downloader-v2 解析链接（多源 fallback，支持 vt.tiktok.com）
+async function resolverLinkComRahad(url) {
     try {
-        const { download } = require('@satorufx/mediadownloader');
-        console.log('[media] resolvendo:', url);
-        const result = await download(url, { quality: 'best' });
-        if (!result.ok || !result.video) {
-            console.log('[media] sem vídeo:', JSON.stringify(result).slice(0, 200));
+        const { alldl } = require('rahad-all-downloader-v2');
+        console.log('[rahad] resolvendo:', url);
+        const result = await alldl(url);
+        // rahad 返回结构：result.data.videoUrl
+        const videoUrl = result?.data?.videoUrl || result?.url;
+        if (!videoUrl) {
+            console.log('[rahad] sem vídeo:', JSON.stringify(result).slice(0, 300));
             return null;
         }
-        console.log('[media] OK:', result.video);
-        return result.video;
+        console.log('[rahad] OK:', videoUrl);
+        return videoUrl;
     } catch (e) {
-        console.log('[media] erro:', e.message);
+        console.log('[rahad] erro:', e.message);
         return null;
     }
 }
 
-// 🔑 下载链接：mediadownloader 优先，yt-dlp 兜底
+// 🔑 下载链接：rahad 优先，yt-dlp 兜底
 async function baixarVideoDoLink(texto, responder) {
     const matchLink = texto.match(/(https?:\/\/[^\s]+)/);
     if (!matchLink) return { erro: '❌ Nenhum link encontrado.' };
@@ -48,15 +50,15 @@ async function baixarVideoDoLink(texto, responder) {
     const url = matchLink.shift();
     const videoBaixado = path.join(__dirname, 'vid_in_' + Date.now() + '.mp4');
 
-    // 1. 先用 mediadownloader（TikTok 最可靠）
-    const urlDireta = await resolverLinkComMediadownloader(url);
+    // 1. rahad-all-downloader-v2（多源 fallback，TikTok 最可靠）
+    const urlDireta = await resolverLinkComRahad(url);
     if (urlDireta) {
         try {
             const resp = await fetch(urlDireta);
             if (!resp.ok) throw new Error('HTTP ' + resp.status);
             const buffer = Buffer.from(await resp.arrayBuffer());
             fs.writeFileSync(videoBaixado, buffer);
-            console.log('[vid] baixado via mediadownloader:', buffer.length, 'bytes');
+            console.log('[vid] baixado via rahad:', buffer.length, 'bytes');
             return { ok: true, path: videoBaixado };
         } catch (e) {
             console.log('[vid] download direto falhou:', e.message);
@@ -236,8 +238,8 @@ async function executarSticker(sock, from, msg, texto, responder) {
         await responder('⏳ Baixando mídia do link...');
         const videoBaixado = path.join(__dirname, 'link_' + Date.now() + '.mp4');
 
-        // 1. mediadownloader 优先
-        const urlDireta = await resolverLinkComMediadownloader(url);
+        // 1. rahad 优先
+        const urlDireta = await resolverLinkComRahad(url);
         if (urlDireta) {
             try {
                 const resp = await fetch(urlDireta);

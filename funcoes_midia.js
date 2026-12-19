@@ -274,10 +274,170 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
     }
 }
 
+// ========== Executar Sticker (com posição e duração) ==========
+
+async function executarSticker(sock, from, msg, inputPath, responder, posicao = 'inicio', duracao = 15) {
+    // Duração padrão: 15 segundos
+    // Duração máxima: 300 segundos (5 minutos)
+    const duracaoFinal = Math.min(Math.max(1, parseInt(duracao) || 15), 300);
+
+    console.log('[sticker] posicao:', posicao, '| duracao:', duracaoFinal, 's');
+
+    try {
+        // Verifica se é GIF
+        const isGif = inputPath.toLowerCase().endsWith('.gif');
+        if (isGif) {
+            await responder('🎬 Criando figurinha...');
+            const gifBuffer = fs.readFileSync(inputPath);
+            const result = await StickEngine.create(gifBuffer, {
+                fit: 'cover',
+                cropBorders: false,
+                maxDuration: duracaoFinal
+            });
+            await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
+            return;
+        }
+
+        // Para vídeos, calcula startTime baseado na posição
+        let startTime = 0;
+
+        if (posicao === 'meio' || posicao === 'fim') {
+            try {
+                const { stdout } = await execAsync(
+                    `${FFPROBE_BIN} -v error -show_entries format=duration -of csv=p=0 "${inputPath}"`,
+                    { timeout: 15000 }
+                );
+                const duracaoTotal = parseFloat(stdout.toString().trim()) || 0;
+
+                if (posicao === 'meio' && duracaoTotal > 0) {
+                    startTime = Math.max(0, Math.floor(duracaoTotal / 2) - Math.floor(duracaoFinal / 2));
+                } else if (posicao === 'fim' && duracaoTotal > 0) {
+                    startTime = Math.max(0, Math.floor(duracaoTotal - duracaoFinal));
+                }
+            } catch (e) {
+                console.log('[sticker] ffprobe falhou, usando inicio:', e.message);
+                startTime = 0;
+            }
+        }
+
+        await responder(`🎬 Criando figurinha (${posicao}, ${duracaoFinal}s)...`);
+
+        // Usa StickEngine com startTime e maxDuration
+        const videoBuffer = fs.readFileSync(inputPath);
+        const result = await StickEngine.create(videoBuffer, {
+            fit: 'cover',
+            cropBorders: false,
+            startTime: startTime,
+            maxDuration: duracaoFinal,
+            fps: 15
+        });
+
+        await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
+
+    } catch (e) {
+        console.log('[sticker] erro geral:', e.message);
+        await responder('❌ Falha ao processar o vídeo.');
+    }
+}
+
+// ========== Figurinha de texto (suporta nomes de cores e hex) ==========
+
+const CORES_NOMEADAS = {
+    'preto': '#000000', 'branco': '#ffffff', 'vermelho': '#ff0000',
+    'verde': '#00ff00', 'azul': '#0000ff', 'amarelo': '#ffff00',
+    'laranja': '#ffa500', 'roxo': '#800080', 'rosa': '#ffc0cb',
+    'cinza': '#808080', 'marrom': '#a52a2a', 'ciano': '#00ffff',
+    'magenta': '#ff00ff', 'lima': '#00ff00', 'indigo': '#4b0082',
+    'violeta': '#ee82ee', 'dourado': '#ffd700', 'prata': '#c0c0c0',
+    'bege': '#f5f5dc', 'salmão': '#fa8072', 'coral': '#ff7f50',
+    'turquesa': '#40e0d0', 'azul-marinho': '#000080', 'verde-oliva': '#808000',
+    'púrpura': '#800080', 'escarlate': '#ff2400', 'lilás': '#c8a2c8',
+    'marfim': '#fffff0', 'chocolate': '#d2691e', 'tomate': '#ff6347',
+    'mostarda': '#ffdb58', 'menta': '#98ff98', 'lavanda': '#e6e6fa',
+    'creme': '#fffdd0', 'areia': '#c2b280', 'carvão': '#36454f',
+    'azul-céu': '#87ceeb', 'verde-limão': '#32cd32', 'rosa-choque': '#ff69b4'
+};
+
+function resolverCor(corTexto) {
+    if (!corTexto) return '#000000';
+    const cor = corTexto.trim().toLowerCase();
+    // Se for hex (#rrggbb ou #rgb)
+    if (/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(cor)) {
+        return cor;
+    }
+    // Se for nome de cor
+    if (CORES_NOMEADAS[cor]) {
+        return CORES_NOMEADAS[cor];
+    }
+    // Tenta usar color-name-list se disponível (fallback)
+    try {
+        const colornames = require('color-name-list');
+        const encontrada = colornames.find(c => 
+            c.name.toLowerCase() === cor || 
+            c.name.toLowerCase().includes(cor)
+        );
+        if (encontrada) return encontrada.hex;
+    } catch (e) {
+        // color-name-list não disponível, ignora
+    }
+    return '#000000'; // fallback
+}
+
+async function criarStickerTexto(textoOriginal) {
+    try {
+        // Parse: texto!cor!fonte
+        const partes = textoOriginal.split('!');
+        const texto = partes[0]?.trim();
+        const corTexto = partes[1]?.trim() || 'preto';
+        const fonte = partes[2]?.trim() || 'sans bold';
+
+        if (!texto) {
+            return { erro: 'Texto vazio.' };
+        }
+
+        const corHex = resolverCor(corTexto);
+        console.log('[ttp] texto:', texto, '| cor:', corHex, '| fonte:', fonte);
+
+        // Gera imagem SVG com o texto
+        const svgWidth = 512;
+        const svgHeight = 512;
+        const fontSize = 48;
+        const linhas = texto.split('\n');
+        const lineHeight = fontSize * 1.2;
+        const startY = (svgHeight - (linhas.length * lineHeight)) / 2 + fontSize;
+
+        // Escapa caracteres especiais do SVG
+        const escapar = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+        const linhasSvg = linhas.map((linha, i) => 
+            `<text x="50%" y="${startY + i * lineHeight}" text-anchor="middle" 
+                   font-family="${escapar(fonte)}" font-size="${fontSize}" 
+                   fill="${corHex}" font-weight="bold">${escapar(linha)}</text>`
+        ).join('');
+
+        const svg = `<svg width="${svgWidth}" height="${svgHeight}" xmlns="http://www.w3.org/2000/svg">
+            <rect width="100%" height="100%" fill="transparent"/>
+            ${linhasSvg}
+        </svg>`;
+
+        // Converte SVG para WebP usando sharp
+        const buffer = await sharp(Buffer.from(svg))
+            .webp({ quality: 90 })
+            .toBuffer();
+
+        return { buffer };
+    } catch (e) {
+        console.log('[ttp] erro ao criar sticker:', e.message);
+        return { erro: 'Falha ao criar figurinha de texto.' };
+    }
+}
+
 // ========== Exportações ==========
 
 module.exports = {
     baixarVideoDoLink,
     executarPlay,
-    processarVideoParaFigurinha
+    processarVideoParaFigurinha,
+    criarStickerTexto,
+    executarSticker
 };

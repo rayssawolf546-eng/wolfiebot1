@@ -1807,13 +1807,95 @@ case 'sticker': {
             await responder('💔 @' + normalizarId(sender) + ' recusou o pedido de @' + normalizarId(res.de) + '...', [sender, res.de]);
             break;
         }
-       case 'casais': {
+  case 'casais': {
     const lista = extras.getCasais();
-    if (!lista || lista.length === 0) return responder('💔 Não há casais registrados neste grupo ainda.');
-    const txt = lista.map((c, i) => (i + 1) + '. @' + normalizarId(c.jid) + ' ❤️ @' + normalizarId(c.conjuge)).join('\n');
+    if (!lista || lista.length === 0) return responder('💔 Não há casais registrados ainda.');
+
+    // 🔑 Filtra só os casais que são membros deste grupo
+    let membros = new Set();
+    try {
+        const meta = await sock.groupMetadata(from);
+        for (const p of meta.participants) {
+            const id = normalizarId(p.id);
+            const jid = normalizarId(p.jid);
+            const lid = normalizarId(p.lid);
+            if (id) membros.add(id);
+            if (jid) membros.add(jid);
+            if (lid) membros.add(lid);
+        }
+    } catch {}
+
+    const casaisDoGrupo = lista.filter(c => {
+        return membros.has(normalizarId(c.jid)) || membros.has(normalizarId(c.conjuge));
+    });
+
+    if (casaisDoGrupo.length === 0) return responder('💔 Não há casais neste grupo ainda.');
+
+    // 🔑 Monta a mensagem com tempo juntos (dias, horas, minutos)
+    const linhas = [];
     const mencoes = [];
-    for (const c of lista) { mencoes.push(c.jid, c.conjuge); }
-    await responder('💑 *CASAIS DO GRUPO*\n\n' + txt, mencoes);
+    for (let i = 0; i < casaisDoGrupo.length; i++) {
+        const c = casaisDoGrupo[i];
+        const desde = extras.getCasamentoDesde(c.jid);
+        let tempoTexto = 'tempo desconhecido';
+        if (desde) {
+            const diff = Date.now() - desde;
+            const dias = Math.floor(diff / 86400000);
+            const horas = Math.floor((diff % 86400000) / 3600000);
+            const minutos = Math.floor((diff % 3600000) / 60000);
+            tempoTexto = dias + 'd ' + horas + 'h ' + minutos + 'm';
+        }
+        linhas.push((i + 1) + '. @' + normalizarId(c.jid) + ' ❤️ @' + normalizarId(c.conjuge) + ' — *' + tempoTexto + '*');
+        mencoes.push(c.jid, c.conjuge);
+    }
+
+    await responder('💑 *CASAIS DO GRUPO*\n\n' + linhas.join('\n'), mencoes);
+    break;
+}
+case 'cc': {
+    // 🔒 Só o dono pode usar
+    const ehDono = await verificarSeEhAdm(sock, from, sender, msg, MEU_NUMERO);
+    if (!ehDono) return responder('❌ Só o dono pode usar esse comando.');
+
+    // 🔑 Busca os membros do grupo
+    let membros = new Set();
+    try {
+        const meta = await sock.groupMetadata(from);
+        for (const p of meta.participants) {
+            const id = normalizarId(p.id);
+            const jid = normalizarId(p.jid);
+            const lid = normalizarId(p.lid);
+            if (id) membros.add(id);
+            if (jid) membros.add(jid);
+            if (lid) membros.add(lid);
+        }
+    } catch (e) {
+        console.log('[cc] erro ao buscar membros:', e.message);
+        return responder('❌ Não consegui buscar os membros do grupo.');
+    }
+
+    // 🔑 Pega todos os casais e filtra só os do grupo
+    const todos = extras.getCasais();
+    const casaisDoGrupo = todos.filter(c => {
+        return membros.has(normalizarId(c.jid)) || membros.has(normalizarId(c.conjuge));
+    });
+
+    if (casaisDoGrupo.length === 0) {
+        return responder('💔 Não há casais neste grupo para limpar.');
+    }
+
+    // 🔑 Remove cada casal do grupo
+    let removidos = 0;
+    for (const c of casaisDoGrupo) {
+        try {
+            extras.removerCasal(c.jid);
+            removidos++;
+        } catch (e) {
+            console.log('[cc] erro ao remover casal:', e.message);
+        }
+    }
+
+    await responder('🧹 *CLEAN CASAIS* 🧹\n\n✅ *' + removidos + '* casal(is) removido(s) deste grupo!');
     break;
 }
 

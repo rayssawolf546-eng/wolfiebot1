@@ -295,30 +295,55 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
         if (partidasVelha.has(from)) {
             console.log('[velha] body=' + JSON.stringify(body) + ' velhaNum=' + JSON.stringify(velhaNum) + ' sender=' + sender + ' senderNorm=' + normalizarId(sender) + ' vez=' + partidasVelha.get(from).vez);
         }
-        if (partidasVelha.has(from) && /^[1-9]$/.test(velhaNum) && !ehEco(body.trim())) {
-            const jogo = partidasVelha.get(from);
-            const senderNorm = normalizarId(sender);
-            if (senderNorm !== jogo.vez) return;
-            const pos = parseInt(velhaNum) - 1;
-            if (jogo.tabuleiro[pos] !== null) return responder('❌ Casa ocupada! Escolha outro número.');
-            jogo.tabuleiro[pos] = (jogo.vez === jogo.jogadorX) ? 'X' : 'O';
-            const status = checarVitoria(jogo.tabuleiro);
-            const tabVisual = formatarTabuleiro(jogo.tabuleiro);
-            if (status === 'X' || status === 'O') {
-                partidasVelha.delete(from);
-                const venc = status === 'X' ? jogo.jogadorX : jogo.jogadorO;
-                extras.adicionarPontosJogos(sender, PONTOS_JOGO.velha);
-                return responder('🏆 *FIM DE JOGO!*\n\n' + tabVisual + '\n\n🎉 @' + venc + ' (' + status + ') venceu! (+' + PONTOS_JOGO.velha + ' pts)', [venc]);
-            } else if (status === 'EMPATE') {
-                partidasVelha.delete(from);
-                return responder('🤝 *DEU VELHA (EMPATE)!*\n\n' + tabVisual);
-            } else {
-                jogo.vez = (jogo.vez === jogo.jogadorX) ? jogo.jogadorO : jogo.jogadorX;
-                const icone = (jogo.vez === jogo.jogadorX) ? '❌' : '⭕';
-                return responder('🎮 *JOGO DA VELHA*\n\n' + tabVisual + '\n\n👉 Vez de @' + jogo.vez + ' (' + icone + ')', [jogo.vez]);
-            }
-        }
+if (partidasVelha.has(from) && /^[1-9]$/.test(velhaNum) && !ehEco(body.trim())) {
+    const jogo = partidasVelha.get(from);
+
+    // 🔑 Resolve o LID do sender (pode ser @lid ou @s.whatsapp.net)
+    let senderLid = sender;
+    if (!sender.endsWith('@lid')) {
+        try {
+            const lid = await sock.signalRepository?.lidMapping?.getLIDForPN?.(sender);
+            if (lid) senderLid = lid;
+        } catch {}
     }
+    const senderLidNorm = normalizarId(senderLid);
+    const senderNorm = normalizarId(sender);
+
+    // 🔑 Aceita se o sender for o LID do jogador da vez (comparando com os dois formatos)
+    const vezNorm = jogo.vez_LID ? normalizarId(jogo.vez_LID) : jogo.vez;
+    const ehVezDoJogador = senderNorm === jogo.vez || senderLidNorm === vezNorm;
+    if (!ehVezDoJogador) return;
+
+    const pos = parseInt(velhaNum) - 1;
+    if (jogo.tabuleiro[pos] !== null) return responder('❌ Casa ocupada! Escolha outro número.');
+
+    jogo.tabuleiro[pos] = (jogo.vez === jogo.jogadorX) ? 'X' : 'O';
+    const status = checarVitoria(jogo.tabuleiro);
+    const tabVisual = formatarTabuleiro(jogo.tabuleiro);
+
+    if (status === 'X' || status === 'O') {
+        partidasVelha.delete(from);
+        const venc = status === 'X' ? jogo.jogadorX : jogo.jogadorO;
+        const vencLid = status === 'X' ? jogo.jogadorX_LID : jogo.jogadorO_LID;
+        extras.adicionarPontosJogos(sender, PONTOS_JOGO.velha);
+        return responder(
+            '🏆 *FIM DE JOGO!*\n\n' + tabVisual + '\n\n🎉 @' + venc + ' (' + status + ') venceu! (+' + PONTOS_JOGO.velha + ' pts)',
+            [vencLid]
+        );
+    } else if (status === 'EMPATE') {
+        partidasVelha.delete(from);
+        return responder('🤝 *DEU VELHA (EMPATE)!*\n\n' + tabVisual);
+    } else {
+        const proximo = (jogo.vez === jogo.jogadorX) ? jogo.jogadorO : jogo.jogadorX;
+        jogo.vez = proximo;
+        jogo.vez_LID = (proximo === jogo.jogadorX) ? jogo.jogadorX_LID : jogo.jogadorO_LID;
+        const icone = (proximo === jogo.jogadorX) ? '❌' : '⭕';
+        return responder(
+            '🎮 *JOGO DA VELHA*\n\n' + tabVisual + '\n\n👉 Vez de @' + proximo + ' (' + icone + ')',
+            [jogo.vez_LID]
+        );
+    }
+}
 
     if (!body.startsWith(PREFIXO)) {
         // 🔑 Modo +18 só responde se o Wolfie IA estiver DESLIGADO (senão o Wolfie IA responde)

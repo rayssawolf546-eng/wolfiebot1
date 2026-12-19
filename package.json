@@ -115,6 +115,7 @@
     "protococktail": "^3.1058448691.0",
     "qified": "^0.10.1",
     "quick-format-unescaped": "^4.0.4",
+    "rahad-all-downloader-v2": "^2.21.0",
     "real-require": "^1.0.0",
     "redstar": "^0.0.2",
     "restore-cursor": "^3.1.0",
@@ -143,6 +144,7 @@
     "win-guid": "^0.2.1",
     "ws": "^8.23.2",
     "yt-search": "^2.13.1"
+    "rahad-all-downloader-v2": "^1.0.0"
   },
   "scripts": {
     "start": "node index.js"

@@ -176,7 +176,7 @@ async function executarPlay(sock, from, msg, texto, responder) {
     }
 }
 
-// ========== Figurinha de vídeo (COM SOM) ==========
+// ========== Figurinha de vídeo (COM SOM) — versão original ==========
 
 async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder, posicao = null, duracao = 10) {
     let videoCortado = null;
@@ -238,7 +238,7 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
 
         if (temAudio) {
             await responder('🎬🔊 Criando figurinha com som...');
-            // ✅ wa-sound-sticker@1.0.1 usa sendSoundSticker (COM SOM)
+            // ✅ wa-sound-sticker@1.0.1 usa sendSoundSticker (COM SOM) — versão original
             try {
                 const { sendSoundSticker } = await import('wa-sound-sticker');
                 await sendSoundSticker(sock, from, {
@@ -274,17 +274,15 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
     }
 }
 
-// ========== Executar Sticker (com posição e duração) ==========
+// ========== Executar Sticker (timer fixo de 20s) ==========
 
-async function executarSticker(sock, from, msg, inputPath, responder, posicao = 'inicio', duracao = 15) {
-    // Duração padrão: 15 segundos
-    // Duração máxima: 300 segundos (5 minutos)
-    const duracaoFinal = Math.min(Math.max(1, parseInt(duracao) || 15), 300);
+async function executarSticker(sock, from, msg, inputPath, responder, posicao = 'inicio', duracao = 20) {
+    // Timer fixo de 20 segundos
+    const DURACAO_FIXA = 20;
 
-    console.log('[sticker] posicao:', posicao, '| duracao:', duracaoFinal, 's');
+    console.log('[sticker] posicao:', posicao, '| duracao fixa:', DURACAO_FIXA, 's');
 
     try {
-        // Verifica se é GIF
         const isGif = inputPath.toLowerCase().endsWith('.gif');
         if (isGif) {
             await responder('🎬 Criando figurinha...');
@@ -292,13 +290,13 @@ async function executarSticker(sock, from, msg, inputPath, responder, posicao = 
             const result = await StickEngine.create(gifBuffer, {
                 fit: 'cover',
                 cropBorders: false,
-                maxDuration: duracaoFinal
+                maxDuration: DURACAO_FIXA
             });
             await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
             return;
         }
 
-        // Para vídeos, calcula startTime baseado na posição
+        // Calcula o startTime baseado na posição
         let startTime = 0;
 
         if (posicao === 'meio' || posicao === 'fim') {
@@ -310,9 +308,9 @@ async function executarSticker(sock, from, msg, inputPath, responder, posicao = 
                 const duracaoTotal = parseFloat(stdout.toString().trim()) || 0;
 
                 if (posicao === 'meio' && duracaoTotal > 0) {
-                    startTime = Math.max(0, Math.floor(duracaoTotal / 2) - Math.floor(duracaoFinal / 2));
+                    startTime = Math.max(0, Math.floor(duracaoTotal / 2) - Math.floor(DURACAO_FIXA / 2));
                 } else if (posicao === 'fim' && duracaoTotal > 0) {
-                    startTime = Math.max(0, Math.floor(duracaoTotal - duracaoFinal));
+                    startTime = Math.max(0, Math.floor(duracaoTotal - DURACAO_FIXA));
                 }
             } catch (e) {
                 console.log('[sticker] ffprobe falhou, usando inicio:', e.message);
@@ -320,16 +318,16 @@ async function executarSticker(sock, from, msg, inputPath, responder, posicao = 
             }
         }
 
-        await responder(`🎬 Criando figurinha (${posicao}, ${duracaoFinal}s)...`);
+        await responder(`🎬 Criando figurinha (${posicao}, ${DURACAO_FIXA}s)...`);
 
-        // Usa StickEngine com startTime e maxDuration
+        // API do StickEngine 4.2.4: startTime e maxDuration direto nas opções
         const videoBuffer = fs.readFileSync(inputPath);
         const result = await StickEngine.create(videoBuffer, {
             fit: 'cover',
             cropBorders: false,
+            fps: 15,
             startTime: startTime,
-            maxDuration: duracaoFinal,
-            fps: 15
+            maxDuration: DURACAO_FIXA
         });
 
         await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });

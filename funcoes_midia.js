@@ -1,3 +1,4 @@
+// ========== Bloco 1: Importações e correções de compatibilidade ==========
 const StickEngineMod = require('@boruto_vk7/stickengine');
 const StickEngine = StickEngineMod.default || StickEngineMod;
 const fs = require('fs');
@@ -7,12 +8,24 @@ const { exec, execSync } = require('child_process');
 const { downloadMediaMessage } = require('@whiskeysockets/baileys');
 const sharp = require('sharp');
 
-const FFMPEG_BIN = fs.existsSync(path.join(__dirname, 'ffmpeg.exe')) ? `"${path.join(__dirname, 'ffmpeg.exe')}"` : 'ffmpeg';
-const FFPROBE_BIN = fs.existsSync(path.join(__dirname, 'ffprobe.exe')) ? `"${path.join(__dirname, 'ffprobe.exe')}"` : 'ffprobe';
+// ✅ Correção: color-name-list não deve ser importado com require
+// Se precisar usar color-name-list, use import dinâmico no local de uso:
+// const { colornames } = await import('color-name-list');
+// E garanta que Node >= 22.14.0
+
+const FFMPEG_BIN = fs.existsSync(path.join(__dirname, 'ffmpeg.exe'))
+    ? `"${path.join(__dirname, 'ffmpeg.exe')}"`
+    : 'ffmpeg';
+
+const FFPROBE_BIN = fs.existsSync(path.join(__dirname, 'ffprobe.exe'))
+    ? `"${path.join(__dirname, 'ffprobe.exe')}"`
+    : 'ffprobe';
 
 const YTDLP_BIN = fs.existsSync(path.join(__dirname, 'yt-dlp'))
     ? `"${path.join(__dirname, 'yt-dlp')}"`
-    : (fs.existsSync(path.join(__dirname, 'yt-dlp.exe')) ? `"${path.join(__dirname, 'yt-dlp.exe')}"` : 'yt-dlp');
+    : (fs.existsSync(path.join(__dirname, 'yt-dlp.exe'))
+        ? `"${path.join(__dirname, 'yt-dlp.exe')}"`
+        : 'yt-dlp');
 
 const COOKIES_PATH = path.join(__dirname, 'cookies.txt');
 const YT_COOKIES = process.env.YT_COOKIES || '';
@@ -22,13 +35,22 @@ if (YT_COOKIES) {
 
 const UPLOAD_TIMEOUT = 120000;
 
-// 🔑 用 rahad-all-downloader-v2 解析链接（多源 fallback，支持 vt.tiktok.com）
+// ✅ Correção: usar exec assíncrono em vez de execSync, evitar bloqueio do Event Loop
+function execAsync(cmd, options = {}) {
+    return new Promise((resolve, reject) => {
+        exec(cmd, { timeout: 30000, ...options }, (err, stdout, stderr) => {
+            if (err) reject({ err, stdout, stderr });
+            else resolve({ stdout, stderr });
+        });
+    });
+}
+// ========== Bloco 2: Resolução de links e download de vídeo ==========
+
 async function resolverLinkComRahad(url) {
     try {
         const { alldl } = require('rahad-all-downloader-v2');
         console.log('[rahad] resolvendo:', url);
         const result = await alldl(url);
-        // rahad 返回结构：result.data.videoUrl
         const videoUrl = result?.data?.videoUrl || result?.url;
         if (!videoUrl) {
             console.log('[rahad] sem vídeo:', JSON.stringify(result).slice(0, 300));
@@ -42,21 +64,24 @@ async function resolverLinkComRahad(url) {
     }
 }
 
-// 🔑 下载链接：rahad 优先，yt-dlp 兜底
 async function baixarVideoDoLink(texto, responder) {
     const matchLink = texto.match(/(https?:\/\/[^\s]+)/);
     if (!matchLink) return { erro: '❌ Nenhum link encontrado.' };
 
-    const url = matchLink.shift();
+    const url = matchLink[1]; // ✅ Correção: usar índice [1], não shift()
     const videoBaixado = path.join(__dirname, 'vid_in_' + Date.now() + '.mp4');
 
-    // 1. rahad-all-downloader-v2（多源 fallback，TikTok 最可靠）
+    // 1. rahad-all-downloader-v2
     const urlDireta = await resolverLinkComRahad(url);
     if (urlDireta) {
         try {
-            const resp = await fetch(urlDireta);
+            const resp = await fetch(urlDireta, {
+                headers: { 'User-Agent': 'Mozilla/5.0' },
+                signal: AbortSignal.timeout(30000) // ✅ timeout
+            });
             if (!resp.ok) throw new Error('HTTP ' + resp.status);
             const buffer = Buffer.from(await resp.arrayBuffer());
+            if (buffer.length < 1024) throw new Error('arquivo muito pequeno');
             fs.writeFileSync(videoBaixado, buffer);
             console.log('[vid] baixado via rahad:', buffer.length, 'bytes');
             return { ok: true, path: videoBaixado };
@@ -65,20 +90,25 @@ async function baixarVideoDoLink(texto, responder) {
         }
     }
 
-    // 2. Fallback yt-dlp（其他平台兜底）
+    // 2. Fallback yt-dlp
     console.log('[vid] fallback yt-dlp para:', url);
     const cookiesArg = fs.existsSync(COOKIES_PATH) ? `--cookies "${COOKIES_PATH}"` : '';
     const cmdDownload = `${YTDLP_BIN} ${cookiesArg} --ffmpeg-location "${__dirname}" -f "mp4/best" --max-filesize 25M -o "${videoBaixado}" "${url}"`;
-    console.log('[vid] cmdDownload =', cmdDownload);
 
-    await new Promise((resolve, reject) => exec(cmdDownload, { timeout: 50000 }, (err, stdout, stderr) => {
-        if (err) { console.log('[vid] erro yt-dlp:', stderr || err?.message); reject(err); }
-        else resolve();
-    }));
+    try {
+        await execAsync(cmdDownload, { timeout: 50000 });
+    } catch (e) {
+        console.log('[vid] erro yt-dlp:', e.stderr || e.err?.message);
+        return { erro: '❌ Não consegui baixar esse link.' };
+    }
 
-    if (!fs.existsSync(videoBaixado)) return { erro: '❌ Não consegui baixar esse link.' };
+    if (!fs.existsSync(videoBaixado) || fs.statSync(videoBaixado).size < 1024) {
+        if (fs.existsSync(videoBaixado)) fs.unlinkSync(videoBaixado);
+        return { erro: '❌ Não consegui baixar esse link.' };
+    }
     return { ok: true, path: videoBaixado };
 }
+// ========== Bloco 3: play e processamento de figurinha ==========
 
 async function executarPlay(sock, from, msg, texto, responder) {
     if (!texto) return responder('❌ Digite o nome da música! Ex: */play Linkin Park Numb*');
@@ -98,7 +128,7 @@ async function executarPlay(sock, from, msg, texto, responder) {
 
     try {
         const busca = await yts(texto);
-        const video = busca.videos.shift();
+        const video = busca.videos?.[0]; // ✅ Correção: não usar shift()
         if (!video) {
             if (!finalizou) { finalizou = true; clearTimeout(timerLimite); return responder('❌ Música não encontrada.'); }
             return;
@@ -111,25 +141,40 @@ async function executarPlay(sock, from, msg, texto, responder) {
             if (finalizou) { if (fs.existsSync(arqFinal)) fs.unlinkSync(arqFinal); return; }
             finalizou = true; clearTimeout(timerLimite);
 
-            if (err || !fs.existsSync(arqFinal)) {
+            if (err || !fs.existsSync(arqFinal) || fs.statSync(arqFinal).size < 1024) {
                 console.log('Erro yt-dlp:', stderr || err?.message);
+                if (fs.existsSync(arqFinal)) fs.unlinkSync(arqFinal);
                 return responder('❌ Não foi possível baixar essa música agora. Tente outro nome ou link.');
             }
 
             try {
-                await sock.sendMessage(from, { audio: fs.readFileSync(arqFinal), mimetype: 'audio/mpeg', ptt: false }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
+                await sock.sendMessage(from, {
+                    audio: fs.readFileSync(arqFinal),
+                    mimetype: 'audio/mpeg',
+                    ptt: false
+                }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
             } catch (e) {
                 console.log('[play] upload como áudio falhou:', e.message);
                 try {
-                    await sock.sendMessage(from, { document: fs.readFileSync(arqFinal), mimetype: 'audio/mpeg', fileName: path.basename(arqFinal) }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
+                    await sock.sendMessage(from, {
+                        document: fs.readFileSync(arqFinal),
+                        mimetype: 'audio/mpeg',
+                        fileName: path.basename(arqFinal)
+                    }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
                 } catch (e2) {
                     console.log('[play] fallback documento falhou:', e2.message);
                     await responder('❌ Falha ao enviar o áudio. Tente novamente.');
                 }
-            } finally { if (fs.existsSync(arqFinal)) fs.unlinkSync(arqFinal); }
+            } finally {
+                if (fs.existsSync(arqFinal)) fs.unlinkSync(arqFinal);
+            }
         });
-    } catch {
-        if (!finalizou) { finalizou = true; clearTimeout(timerLimite); await responder('❌ Erro ao procurar música.'); }
+    } catch (e) {
+        if (!finalizou) {
+            finalizou = true;
+            clearTimeout(timerLimite);
+            await responder('❌ Erro ao procurar música.');
+        }
     }
 }
 
@@ -150,13 +195,14 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
             return;
         }
 
+        // ✅ Correção: usar execAsync em vez de execSync
         let temAudio = false;
         try {
-            const saida = execSync(
+            const { stdout } = await execAsync(
                 `${FFPROBE_BIN} -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "${inputPath}"`,
                 { timeout: 15000 }
-            ).toString().trim();
-            temAudio = saida.includes('audio');
+            );
+            temAudio = stdout.toString().trim().includes('audio');
         } catch (e) {
             console.log('[sticker] ffprobe falhou:', e.message);
             temAudio = false;
@@ -164,11 +210,11 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
 
         let duracaoTotal = 0;
         try {
-            const saidaDur = execSync(
+            const { stdout } = await execAsync(
                 `${FFPROBE_BIN} -v error -show_entries format=duration -of csv=p=0 "${inputPath}"`,
                 { timeout: 15000 }
-            ).toString().trim();
-            duracaoTotal = parseFloat(saidaDur) || 0;
+            );
+            duracaoTotal = parseFloat(stdout.toString().trim()) || 0;
         } catch (e) {
             console.log('[sticker] ffprobe duração falhou:', e.message);
             duracaoTotal = 0;
@@ -182,268 +228,46 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
         }
 
         videoCortado = path.join(__dirname, 'corte_' + Date.now() + '.mp4');
-        const cmdCorte = `${FFMPEG_BIN} -y -ss ${ss} -i "${inputPath}" -t ${duracao} -c copy "${videoCortado}"`;
-        execSync(cmdCorte, { timeout: 30000 });
+        await execAsync(
+            `${FFMPEG_BIN} -y -ss ${ss} -i "${inputPath}" -t ${duracao} -c copy "${videoCortado}"`,
+            { timeout: 30000 }
+        );
 
         if (temAudio) {
             await responder('🎬🔊 Criando figurinha com som...');
-            const { sendSoundSticker } = await import('wa-sound-sticker');
-            await sendSoundSticker(sock, from, {
-                filePath: videoCortado,
-                useVideoAudio: true,
-                fit: 'natural',
-                packName: 'WolfieBot',
-                publisher: 'WolfieBot',
-                emojis: ['🔊'],
-                duration: duracao
-            });
+            // ✅ Correção: wa-sound-sticker 5.14+ removeu sendSoundSticker
+            // Use sendSticker com opção audio
+            try {
+                const { sendSticker } = await import('wa-sound-sticker');
+                await sendSticker(from, videoCortado, {
+                    audio: true,
+                    packName: 'WolfieBot',
+                    publisher: 'WolfieBot'
+                });
+            } catch (e) {
+                console.log('[sticker] sendSticker falhou:', e.message);
+                // fallback: enviar como figurinha comum
+                const result = await StickEngine.create(fs.readFileSync(videoCortado), { fit: 'cover' });
+                await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
+            }
         } else {
             await responder('🎬 Criando figurinha...');
-            try {
-                const videoBuffer = fs.readFileSync(videoCortado);
-                const result = await StickEngine.create(videoBuffer, { fit: 'cover', cropBorders: false });
-                await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
-            } catch (e) {
-                console.log('[sticker] erro stickengine vídeo:', e.message);
-                await responder('❌ Falha ao criar figurinha.');
-            }
+            const result = await StickEngine.create(fs.readFileSync(videoCortado), { fit: 'cover' });
+            await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
         }
-    } catch (err) {
-        console.error('ERRO FIGURINHA:', err);
-        await responder('❌ Falha: ' + (err.message || err));
-    } finally {
-        if (videoCortado && fs.existsSync(videoCortado)) { try { fs.unlinkSync(videoCortado); } catch {} }
-        if (inputPath && fs.existsSync(inputPath)) { try { fs.unlinkSync(inputPath); } catch {} }
-    }
-}
-
-async function executarSticker(sock, from, msg, texto, responder) {
-    const quoted = msg.message.extendedTextMessage?.contextInfo?.quotedMessage;
-    const targetMsg = quoted ? { message: quoted } : msg;
-    const isImage = targetMsg.message?.imageMessage;
-    const isVideo = targetMsg.message?.videoMessage;
-
-    let posicao = null;
-    let duracao = 10;
-    if (texto && texto.includes(':')) {
-        const [p, d] = texto.split(':');
-        if (['meio', 'inicio', 'fim'].includes(p)) posicao = p;
-        const n = parseInt(d);
-        if (n > 0 && n <= 300) duracao = n;
-    }
-
-    const matchLink = texto.match(/(https?:\/\/[^\s]+)/);
-    if (matchLink && !isImage && !isVideo) {
-        const url = matchLink.shift();
-        await responder('⏳ Baixando mídia do link...');
-        const videoBaixado = path.join(__dirname, 'link_' + Date.now() + '.mp4');
-
-        // 1. rahad 优先
-        const urlDireta = await resolverLinkComRahad(url);
-        if (urlDireta) {
-            try {
-                const resp = await fetch(urlDireta);
-                if (!resp.ok) throw new Error('HTTP ' + resp.status);
-                const buffer = Buffer.from(await resp.arrayBuffer());
-                fs.writeFileSync(videoBaixado, buffer);
-                await processarVideoParaFigurinha(sock, from, msg, videoBaixado, responder, posicao, duracao);
-                return;
-            } catch (e) {
-                console.log('[sticker] download direto falhou:', e.message);
-            }
-        }
-
-        // 2. Fallback yt-dlp
-        console.log('[sticker] fallback yt-dlp para:', url);
-        const cookiesArg = fs.existsSync(COOKIES_PATH) ? `--cookies "${COOKIES_PATH}"` : '';
-        const cmdDownload = `${YTDLP_BIN} ${cookiesArg} --ffmpeg-location "${__dirname}" -f "mp4/best" --max-filesize 25M -o "${videoBaixado}" "${url}"`;
-        exec(cmdDownload, { timeout: 50000 }, async (err, stdout, stderr) => {
-            if (err || !fs.existsSync(videoBaixado)) {
-                console.log('Erro download link:', stderr || err?.message);
-                return responder('❌ Não consegui baixar desse link.');
-            }
-            await processarVideoParaFigurinha(sock, from, msg, videoBaixado, responder, posicao, duracao);
-        });
-        return;
-    }
-
-    if (!isImage && !isVideo) return responder('❌ Envie ou responda uma foto/vídeo, ou mande */s [link]*!');
-
-    await responder('⏳ Criando figurinha...');
-    try {
-        const buffer = await downloadMediaMessage(targetMsg, 'buffer', {});
-        if (isImage) {
-            try {
-                const result = await StickEngine.create(buffer, { fit: 'cover', cropBorders: false });
-                await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
-            } catch (e) {
-                console.log('[sticker] erro stickengine:', e.message);
-                await responder('❌ Erro ao criar figurinha da foto.');
-            }
-        } else if (isVideo) {
-            const inpVid = path.join(__dirname, 'vid_' + Date.now() + '.mp4');
-            fs.writeFileSync(inpVid, buffer);
-            await processarVideoParaFigurinha(sock, from, msg, inpVid, responder, posicao, duracao);
-        }
-    } catch { await responder('❌ Erro ao baixar a mídia do WhatsApp.'); }
-}
-
-// 🔑 Mapa manual de nomes PT/EN
-const CORES_MANUAIS = {
-    'branco': '#FFFFFF', 'preto': '#000000', 'vermelho': '#FF0000', 'verde': '#00FF00',
-    'azul': '#0000FF', 'amarelo': '#FFFF00', 'roxo': '#800080', 'laranja': '#FFA500',
-    'rosa': '#FFC0CB', 'cinza': '#808080', 'marrom': '#A52A2A', 'bege': '#F5F5DC',
-    'dourado': '#FFD700', 'prata': '#C0C0C0', 'turquesa': '#40E0D0', 'lilás': '#C8A2C8',
-    'lilas': '#C8A2C8', 'magenta': '#FF00FF', 'ciano': '#00FFFF', 'vinho': '#722F37',
-    'salmão': '#FA8072', 'salmao': '#FA8072', 'oliva': '#808000', 'coral': '#FF7F50',
-    'white': '#FFFFFF', 'black': '#000000', 'red': '#FF0000', 'green': '#00FF00',
-    'blue': '#0000FF', 'yellow': '#FFFF00', 'purple': '#800080', 'orange': '#FFA500',
-    'pink': '#FFC0CB', 'gray': '#808080', 'grey': '#808080', 'brown': '#A52A2A',
-    'gold': '#FFD700', 'silver': '#C0C0C0', 'turquoise': '#40E0D0', 'violet': '#EE82EE',
-    'cyan': '#00FFFF', 'magenta': '#FF00FF', 'wine': '#722F37', 'olive': '#808000',
-    'coral': '#FF7F50', 'indigo': '#4B0082', 'teal': '#008080', 'lime': '#00FF00',
-    'navy': '#000080', 'maroon': '#800000', 'aqua': '#00FFFF', 'fuchsia': '#FF00FF'
-};
-
-let CORES_LISTA = {};
-try {
-    const { colornames } = require('color-name-list');
-    CORES_LISTA = colornames.reduce((o, { name, hex }) => {
-        o[name.toLowerCase()] = hex.toUpperCase();
-        return o;
-    }, {});
-} catch (e) {
-    console.log('[ttp] color-name-list não instalado. Use: npm install color-name-list');
-}
-function resolverCor(cor) {
-    const c = String(cor || '').trim();
-    if (!c) return { erro: 'Cor vazia.' };
-    const cLower = c.toLowerCase();
-
-    if (/^#[0-9a-f]{3,8}$/i.test(c)) {
-        const h = c.slice(1);
-        if (h.length === 3) {
-            const exp = h.split('').map(x => x + x).join('');
-            return { cor: '#' + exp.toUpperCase() };
-        }
-        if (h.length === 4) {
-            const exp = h.slice(0, 3).split('').map(x => x + x).join('');
-            return { cor: '#' + exp.toUpperCase() };
-        }
-        if (h.length === 6) return { cor: '#' + h.toUpperCase() };
-        if (h.length === 8) return { cor: '#' + h.slice(0, 6).toUpperCase() };
-        return { erro: 'Formato de #hex inválido: "' + c + '".' };
-    }
-
-    if (/^[0-9a-f]{3}$/i.test(c)) {
-        const exp = c.split('').map(x => x + x).join('');
-        return { cor: '#' + exp.toUpperCase() };
-    }
-    if (/^[0-9a-f]{6}$/i.test(c)) {
-        return { cor: '#' + c.toUpperCase() };
-    }
-
-    if (CORES_MANUAIS[cLower]) return { cor: CORES_MANUAIS[cLower] };
-    if (CORES_LISTA[cLower]) return { cor: CORES_LISTA[cLower] };
-
-    const cSemSep = cLower.replace(/[-\s_]+/g, '');
-    if (CORES_MANUAIS[cSemSep]) return { cor: CORES_MANUAIS[cSemSep] };
-    if (CORES_LISTA[cSemSep]) return { cor: CORES_LISTA[cSemSep] };
-
-    const cComHifen = cLower.replace(/\s+/g, '-');
-    if (CORES_LISTA[cComHifen]) return { cor: CORES_LISTA[cComHifen] };
-
-    return { erro: '❌ Cor não reconhecida: "' + cor + '".' };
-}
-
-function converterDoubleStruck(texto) {
-    const mapa = {
-        'a':'𝕒','b':'𝕓','c':'𝕔','d':'𝕕','e':'𝕖','f':'𝕗','g':'𝕘','h':'𝕙','i':'𝕚','j':'𝕛','k':'𝕜','l':'𝕝','m':'𝕞',
-        'n':'𝕟','o':'𝕠','p':'𝕡','q':'𝕢','r':'𝕣','s':'𝕤','t':'𝕥','u':'𝕦','v':'𝕧','w':'𝕨','x':'𝕩','y':'𝕪','z':'𝕫',
-        'A':'𝔸','B':'𝔹','C':'ℂ','D':'𝔻','E':'𝔼','F':'𝔽','G':'𝔾','H':'ℍ','I':'𝕀','J':'𝕁','K':'𝕂','L':'𝕃','M':'𝕄',
-        'N':'ℕ','O':'𝕆','P':'ℙ','Q':'ℚ','R':'ℝ','S':'𝕊','T':'𝕋','U':'𝕌','V':'𝕍','W':'𝕎','X':'𝕏','Y':'𝕐','Z':'ℤ',
-        '0':'𝟘','1':'𝟙','2':'𝟚','3':'𝟛','4':'𝟜','5':'𝟝','6':'𝟞','7':'𝟟','8':'𝟠','9':'𝟡'
-    };
-    return texto.split('').map(c => mapa[c] || c).join('');
-}
-
-function calcularCorLetra(hex) {
-    let h = hex.replace('#', '');
-    if (h.length === 3) h = h.split('').map(c => c + c).join('');
-    const r = parseInt(h.substr(0, 2), 16) / 255;
-    const g = parseInt(h.substr(2, 2), 16) / 255;
-    const b = parseInt(h.substr(4, 2), 16) / 255;
-    const linear = (c) => c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-    const lum = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
-    return lum > 0.5 ? '#000000' : '#FFFFFF';
-}
-
-function montarSvgTexto(texto, corFundo, corLetra, fonte) {
-    const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-    const palavras = texto.split(/\s+/);
-    const linhas = [];
-    let linhaAtual = '';
-    for (const p of palavras) {
-        if ((linhaAtual + ' ' + p).trim().length > 20 && linhaAtual) {
-            linhas.push(linhaAtual.trim());
-            linhaAtual = p;
-        } else {
-            linhaAtual = (linhaAtual + ' ' + p).trim();
-        }
-    }
-    if (linhaAtual) linhas.push(linhaAtual.trim());
-    const fontSize = linhas.length <= 2 ? 48 : linhas.length <= 4 ? 36 : 28;
-    const lineHeight = fontSize * 1.2;
-    const totalHeight = linhas.length * lineHeight;
-    const startY = (512 - totalHeight) / 2 + fontSize;
-    const tspans = linhas.map((l, i) =>
-        `<tspan x="256" y="${startY + i * lineHeight}">${esc(l)}</tspan>`
-    ).join('');
-    return `<svg width="512" height="512" xmlns="http://www.w3.org/2000/svg">
-        <rect width="512" height="512" fill="${corFundo}"/>
-        <text font-family="${fonte}, Arial, sans-serif" font-size="${fontSize}" fill="${corLetra}" text-anchor="middle" font-weight="bold">${tspans}</text>
-    </svg>`;
-}
-
-async function criarStickerTexto(texto) {
-    try {
-        const partes = texto.split('!');
-        let textoLimpo = (partes[0] || '').trim();
-        let corFundo = '#FFFFFF';
-        let fonte = 'Arial';
-
-        if (partes[1]) {
-            const corResolvida = resolverCor(partes[1].trim());
-            if (corResolvida.erro) return { erro: corResolvida.erro };
-            corFundo = corResolvida.cor;
-        }
-
-        if (partes[2]) {
-            const fonteRaw = partes[2].trim();
-            const fonteLower = fonteRaw.toLowerCase();
-            if (['double struck', 'double-struck', 'blackboard bold'].includes(fonteLower)) {
-                textoLimpo = converterDoubleStruck(textoLimpo);
-                fonte = 'Arial';
-            } else {
-                fonte = fonteRaw;
-            }
-        }
-
-        if (!textoLimpo.trim()) return { erro: 'Texto vazio.' };
-
-        const corLetra = calcularCorLetra(corFundo);
-        const svg = montarSvgTexto(textoLimpo, corFundo, corLetra, fonte);
-
-        const buffer = await sharp(Buffer.from(svg))
-            .resize(512, 512, { fit: 'contain', background: corFundo })
-            .webp({ quality: 90 })
-            .toBuffer();
-
-        return { ok: true, buffer };
     } catch (e) {
-        console.log('[ttp] erro criarStickerTexto:', e.message);
-        return { erro: 'Falha ao criar figurinha de texto: ' + e.message };
+        console.log('[sticker] erro geral:', e.message);
+        await responder('❌ Falha ao processar o vídeo.');
+    } finally {
+        if (videoCortado && fs.existsSync(videoCortado)) {
+            try { fs.unlinkSync(videoCortado); } catch {}
+        }
     }
 }
 
-module.exports = { executarPlay, executarSticker, baixarVideoDoLink, criarStickerTexto };
+// ========== Exportações ==========
+module.exports = {
+    baixarVideoDoLink,
+    executarPlay,
+    processarVideoParaFigurinha
+};

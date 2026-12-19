@@ -81,6 +81,23 @@ function getTopJogos(limite = 10) {
     return lista.slice(0, limite);
 }
 
+// 🔑 Ranking de jogos no formato que o comandos.js espera: { id, pontos }
+function getRankJogos(limite = 10) {
+    return getTopJogos(limite).map(u => ({ id: u.jid, pontos: u.pontos }));
+}
+
+// 🔑 Ranking por tipo (lindo, gostoso, etc.): { id, porcentagem }
+function getRankTipo(tipo, limite = 10) {
+    const lista = [];
+    for (const [jid, p] of Object.entries(dados.perfis)) {
+        if (p.pontosJogos > 0) {
+            lista.push({ id: jid, porcentagem: gerarPorcentagem(jid, tipo) });
+        }
+    }
+    lista.sort((a, b) => b.porcentagem - a.porcentagem);
+    return lista.slice(0, limite);
+}
+
 function proporCasamento(deJid, paraJid) {
     if (deJid === paraJid) return { erro: 'Você não pode casar consigo mesmo! 😂' };
     if (dados.casamentos[deJid]) return { erro: 'Você já é casado(a)!' };
@@ -127,6 +144,11 @@ function getCasais() {
     return lista;
 }
 
+// 🔑 Alias para o comandos.js (que chama listarCasais)
+function listarCasais() {
+    return getCasais();
+}
+
 function registrarNiver(jid, dia, mes) {
     const p = getPerfil(jid);
     p.niver = String(dia).padStart(2, '0') + '/' + String(mes).padStart(2, '0');
@@ -149,7 +171,6 @@ function verificarAniversarios(sock) {
     }
 }
 
-// 🧞 AKINATOR — corrigido pra silent-akinator-pro
 const partidasAkinator = new Map();
 
 async function iniciarAkinator(chatId, responder) {
@@ -182,7 +203,6 @@ async function responderAkinator(chatId, resposta, responder) {
         const r = await jogo.aki.answer(resp);
         jogo.step++;
 
-        // 🔑 silent-akinator-pro usa aki.win (não aki.guessed)
         const ganhou = jogo.aki.guessed || jogo.aki.win || (jogo.aki.guess && jogo.aki.guess.name);
         if (ganhou) {
             const g = jogo.aki.guess || {};
@@ -211,9 +231,11 @@ async function responderAkinator(chatId, resposta, responder) {
 function pararAkinator(chatId) {
     return partidasAkinator.delete(chatId);
 }
+
 function getCasamentoDesde(jid) {
     return dados.casamentosDesde?.[jid] || null;
 }
+
 function divorciar(jid) {
     const conjuge = dados.casamentos?.[jid];
     if (!conjuge) return { erro: 'Você não é casado(a).' };
@@ -228,11 +250,11 @@ function divorciar(jid) {
     salvar();
     return { ok: true, ex: conjuge };
 }
+
 function removerCasal(jid) {
     const chave = String(jid).split('@')[0].split(':')[0];
     let removeu = false;
 
-    // Limpa dados.casamentos (ambos os lados)
     for (const [id, conjuge] of Object.entries(dados.casamentos || {})) {
         const idLimpo = String(id).split('@')[0].split(':')[0];
         const conjLimpo = String(conjuge || '').split('@')[0].split(':')[0];
@@ -244,7 +266,6 @@ function removerCasal(jid) {
         }
     }
 
-    // Limpa dados.casamentosDesde (ambos os lados)
     if (dados.casamentosDesde) {
         for (const id of Object.keys(dados.casamentosDesde)) {
             const idLimpo = String(id).split('@')[0].split(':')[0];
@@ -252,7 +273,6 @@ function removerCasal(jid) {
                 delete dados.casamentosDesde[id];
             }
         }
-        // Também limpa chaves de cônjuges que ficaram soltas
         for (const [id, perfil] of Object.entries(dados.perfis || {})) {
             if (!perfil) continue;
             const idLimpo = String(id).split('@')[0].split(':')[0];
@@ -263,7 +283,6 @@ function removerCasal(jid) {
         }
     }
 
-    // Limpa dados.perfis (casadoCom)
     for (const [id, perfil] of Object.entries(dados.perfis || {})) {
         if (!perfil) continue;
         const idLimpo = String(id).split('@')[0].split(':')[0];
@@ -278,7 +297,7 @@ function removerCasal(jid) {
     salvar();
     return removeu;
 }
-// 🔑 Contador de mensagens por grupo
+
 function contarMensagem(chatId, jid, nome) {
     if (!dados.contagemMsgs) dados.contagemMsgs = {};
     if (!dados.contagemMsgs[chatId]) dados.contagemMsgs[chatId] = {};
@@ -300,6 +319,12 @@ function getTopAtivos(chatId, limite = 10) {
     lista.sort((a, b) => b.count - a.count);
     return lista.slice(0, limite);
 }
+
+// 🔑 Alias para o comandos.js (que chama getRankAtivos)
+function getRankAtivos(from, limite = 10) {
+    return getTopAtivos(from, limite).map(u => ({ id: u.jid, count: u.count }));
+}
+
 module.exports = {
     RANKS,
     gerarFraseRank,
@@ -308,10 +333,13 @@ module.exports = {
     getPontosJogos,
     adicionarPontosJogos,
     getTopJogos,
+    getRankJogos,
+    getRankTipo,
     proporCasamento,
     aceitarCasamento,
     recusarCasamento,
     getCasais,
+    listarCasais,
     registrarNiver,
     verificarAniversarios,
     iniciarAkinator,
@@ -322,5 +350,6 @@ module.exports = {
     removerCasal,
     contarMensagem,
     getTopAtivos,
+    getRankAtivos,
     salvar
 };

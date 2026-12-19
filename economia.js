@@ -311,6 +311,40 @@ function corridaCavalo(jid, aposta = 0, grupoId = null) {
     }
 }
 
+// 🔑 Função auxiliar: cobra um valor da carteira, pegando do banco se precisar,
+// e deixando o banco negativo (empréstimo automático) se não tiver nem no banco.
+function cobrar(jid, valor, grupoId = null) {
+    const u = getUser(jid, grupoId);
+    let veioDoBanco = 0;
+    let emprestimo = 0;
+
+    if (u.carteira >= valor) {
+        // Tem na carteira
+        u.carteira -= valor;
+    } else {
+        // Não tem tudo na carteira — pega o que tem
+        const falta = valor - u.carteira;
+        u.carteira = 0;
+
+        if (u.banco >= falta) {
+            // Banco cobre o resto
+            u.banco -= falta;
+            veioDoBanco = falta;
+        } else {
+            // Banco não cobre tudo — pega o que tem do banco e o resto vira empréstimo (banco negativo)
+            const bancoDisponivel = u.banco;
+            u.banco = 0;
+            const faltaBanco = falta - bancoDisponivel;
+            u.banco = -faltaBanco;
+            veioDoBanco = bancoDisponivel;
+            emprestimo = faltaBanco;
+        }
+    }
+
+    salvar();
+    return { ok: true, veioDoBanco, emprestimo, carteira: u.carteira, banco: u.banco };
+}
+
 function goodAction(jid, grupoId = null) {
     const cd = checarCooldown(jid, 'ga', grupoId);
     if (!cd.ok) {
@@ -352,23 +386,14 @@ function goodAction(jid, grupoId = null) {
         const ev = eventos[Math.floor(Math.random() * eventos.length)];
         const perda = Math.floor(Math.random() * (ev.max - ev.min + 1)) + ev.min;
 
-        if (u.carteira < perda) {
-            const falta = perda - u.carteira;
-            u.carteira = 0;
-            if (u.banco >= falta) {
-                u.banco -= falta;
-                salvar();
-                return { ok: true, tipo: 'perda', perda, frase: ev.frase.replace('{amount}', perda) + ' (pegou do banco automaticamente)' };
-            } else {
-                u.carteira = -falta;
-                salvar();
-                return { ok: true, tipo: 'perda', perda, frase: ev.frase.replace('{amount}', perda) + ' (ficou devendo ' + falta + ' moedas)' };
-            }
-        } else {
-            u.carteira -= perda;
-            salvar();
-            return { ok: true, tipo: 'perda', perda, frase: ev.frase.replace('{amount}', perda) };
+        const cobranca = cobrar(jid, perda, grupoId);
+        let sufixo = '';
+        if (cobranca.emprestimo > 0) {
+            sufixo = ' ⚠️ *Empréstimo automático de ' + cobranca.emprestimo + ' moedas* (banco ficou negativo).';
+        } else if (cobranca.veioDoBanco > 0) {
+            sufixo = ' (pegou *' + cobranca.veioDoBanco + ' moedas* do banco automaticamente)';
         }
+        return { ok: true, tipo: 'perda', perda, frase: ev.frase.replace('{amount}', perda) + sufixo };
     }
 }
 
@@ -430,23 +455,14 @@ function badAction(jid, grupoId = null) {
         const ev = eventosPerda[Math.floor(Math.random() * eventosPerda.length)];
         const perda = Math.floor(Math.random() * (ev.max - ev.min + 1)) + ev.min;
 
-        if (u.carteira < perda) {
-            const falta = perda - u.carteira;
-            u.carteira = 0;
-            if (u.banco >= falta) {
-                u.banco -= falta;
-                salvar();
-                return { ok: true, tipo: 'perda', perda, frase: ev.frase.replace('{amount}', perda) + ' (pegou do banco automaticamente)' };
-            } else {
-                u.carteira = -falta;
-                salvar();
-                return { ok: true, tipo: 'perda', perda, frase: ev.frase.replace('{amount}', perda) + ' (ficou devendo ' + falta + ' moedas)' };
-            }
-        } else {
-            u.carteira -= perda;
-            salvar();
-            return { ok: true, tipo: 'perda', perda, frase: ev.frase.replace('{amount}', perda) };
+        const cobranca = cobrar(jid, perda, grupoId);
+        let sufixo = '';
+        if (cobranca.emprestimo > 0) {
+            sufixo = ' ⚠️ *Empréstimo automático de ' + cobranca.emprestimo + ' moedas* (banco ficou negativo).';
+        } else if (cobranca.veioDoBanco > 0) {
+            sufixo = ' (pegou *' + cobranca.veioDoBanco + ' moedas* do banco automaticamente)';
         }
+        return { ok: true, tipo: 'perda', perda, frase: ev.frase.replace('{amount}', perda) + sufixo };
     }
 }
 

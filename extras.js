@@ -25,7 +25,8 @@ const RANKS = {
     corno:      { emoji: '🦌', frases: ['corno', 'corna', 'chifrudo'] },
     depressivo: { emoji: '😞', frases: ['depressivo', 'depressiva', 'na bad', 'melancólico'] },
     fiel:       { emoji: '🤝', frases: ['fiel', 'leal', 'confiável'] },
-    traidor:    { emoji: '🗡️', frases: ['traidor', 'traidora', 'desleal', 'falso'] }
+    traidor:    { emoji: '🗡️', frases: ['traidor', 'traidora', 'desleal', 'falso'] },
+    broxa:      { emoji: '🍆', frases: ['broxa', 'brocha', 'fraco', 'mole'] }
 };
 
 const CICLO_MS = 26 * 60 * 60 * 1000;
@@ -81,19 +82,27 @@ function getTopJogos(limite = 10) {
     return lista.slice(0, limite);
 }
 
-// 🔑 Ranking de jogos no formato que o comandos.js espera: { id, pontos }
 function getRankJogos(limite = 10) {
     return getTopJogos(limite).map(u => ({ id: u.jid, pontos: u.pontos }));
 }
 
-// 🔑 Ranking por tipo (lindo, gostoso, etc.): { id, porcentagem }
-function getRankTipo(tipo, limite = 10) {
-    const lista = [];
-    for (const [jid, p] of Object.entries(dados.perfis)) {
-        if (p.pontosJogos > 0) {
-            lista.push({ id: jid, porcentagem: gerarPorcentagem(jid, tipo) });
-        }
+// 🔑 CORRIGIDO: busca membros do grupo via contagemMsgs, sem filtrar por pontosJogos
+function getRankTipo(tipo, limite = 10, from = null) {
+    let jids = [];
+
+    if (from && dados.contagemMsgs && dados.contagemMsgs[from]) {
+        jids = Object.keys(dados.contagemMsgs[from]);
+    } else {
+        jids = Object.keys(dados.perfis);
     }
+
+    if (jids.length === 0) return [];
+
+    const lista = jids.map(jid => ({
+        id: jid,
+        porcentagem: gerarPorcentagem(jid, tipo)
+    }));
+
     lista.sort((a, b) => b.porcentagem - a.porcentagem);
     return lista.slice(0, limite);
 }
@@ -144,7 +153,6 @@ function getCasais() {
     return lista;
 }
 
-// 🔑 Alias para o comandos.js (que chama listarCasais)
 function listarCasais() {
     return getCasais();
 }
@@ -320,7 +328,6 @@ function getTopAtivos(chatId, limite = 10) {
     return lista.slice(0, limite);
 }
 
-// 🔑 Alias para o comandos.js (que chama getRankAtivos)
 function getRankAtivos(from, limite = 10) {
     return getTopAtivos(from, limite).map(u => ({ id: u.jid, count: u.count }));
 }

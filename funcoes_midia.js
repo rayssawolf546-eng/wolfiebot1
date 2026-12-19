@@ -1,17 +1,13 @@
-// ========== Bloco 1: Importações e correções de compatibilidade ==========
+// ========== funcoes_midia.js (COMPLETO E CORRIGIDO) ==========
+
 const StickEngineMod = require('@boruto_vk7/stickengine');
 const StickEngine = StickEngineMod.default || StickEngineMod;
 const fs = require('fs');
 const path = require('path');
 const yts = require('yt-search');
-const { exec, execSync } = require('child_process');
+const { exec } = require('child_process');
 const { downloadMediaMessage } = require('@whiskeysockets/baileys');
 const sharp = require('sharp');
-
-// ✅ Correção: color-name-list não deve ser importado com require
-// Se precisar usar color-name-list, use import dinâmico no local de uso:
-// const { colornames } = await import('color-name-list');
-// E garanta que Node >= 22.14.0
 
 const FFMPEG_BIN = fs.existsSync(path.join(__dirname, 'ffmpeg.exe'))
     ? `"${path.join(__dirname, 'ffmpeg.exe')}"`
@@ -35,7 +31,7 @@ if (YT_COOKIES) {
 
 const UPLOAD_TIMEOUT = 120000;
 
-// ✅ Correção: usar exec assíncrono em vez de execSync, evitar bloqueio do Event Loop
+// ✅ exec assíncrono (evita bloquear o Event Loop)
 function execAsync(cmd, options = {}) {
     return new Promise((resolve, reject) => {
         exec(cmd, { timeout: 30000, ...options }, (err, stdout, stderr) => {
@@ -44,7 +40,8 @@ function execAsync(cmd, options = {}) {
         });
     });
 }
-// ========== Bloco 2: Resolução de links e download de vídeo ==========
+
+// ========== Resolução de links e download de vídeo ==========
 
 async function resolverLinkComRahad(url) {
     try {
@@ -68,7 +65,7 @@ async function baixarVideoDoLink(texto, responder) {
     const matchLink = texto.match(/(https?:\/\/[^\s]+)/);
     if (!matchLink) return { erro: '❌ Nenhum link encontrado.' };
 
-    const url = matchLink[1]; // ✅ Correção: usar índice [1], não shift()
+    const url = matchLink[1];
     const videoBaixado = path.join(__dirname, 'vid_in_' + Date.now() + '.mp4');
 
     // 1. rahad-all-downloader-v2
@@ -77,7 +74,7 @@ async function baixarVideoDoLink(texto, responder) {
         try {
             const resp = await fetch(urlDireta, {
                 headers: { 'User-Agent': 'Mozilla/5.0' },
-                signal: AbortSignal.timeout(30000) // ✅ timeout
+                signal: AbortSignal.timeout(30000)
             });
             if (!resp.ok) throw new Error('HTTP ' + resp.status);
             const buffer = Buffer.from(await resp.arrayBuffer());
@@ -108,7 +105,8 @@ async function baixarVideoDoLink(texto, responder) {
     }
     return { ok: true, path: videoBaixado };
 }
-// ========== Bloco 3: play e processamento de figurinha ==========
+
+// ========== Play (música) ==========
 
 async function executarPlay(sock, from, msg, texto, responder) {
     if (!texto) return responder('❌ Digite o nome da música! Ex: */play Linkin Park Numb*');
@@ -128,7 +126,7 @@ async function executarPlay(sock, from, msg, texto, responder) {
 
     try {
         const busca = await yts(texto);
-        const video = busca.videos?.[0]; // ✅ Correção: não usar shift()
+        const video = busca.videos?.[0];
         if (!video) {
             if (!finalizou) { finalizou = true; clearTimeout(timerLimite); return responder('❌ Música não encontrada.'); }
             return;
@@ -178,6 +176,8 @@ async function executarPlay(sock, from, msg, texto, responder) {
     }
 }
 
+// ========== Figurinha de vídeo (COM SOM) ==========
+
 async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder, posicao = null, duracao = 10) {
     let videoCortado = null;
     try {
@@ -195,7 +195,7 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
             return;
         }
 
-        // ✅ Correção: usar execAsync em vez de execSync
+        // Verifica se tem áudio
         let temAudio = false;
         try {
             const { stdout } = await execAsync(
@@ -208,6 +208,7 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
             temAudio = false;
         }
 
+        // Duração total
         let duracaoTotal = 0;
         try {
             const { stdout } = await execAsync(
@@ -220,6 +221,7 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
             duracaoTotal = 0;
         }
 
+        // Posição do corte
         let ss = 0;
         if (posicao === 'meio' && duracaoTotal > 0) {
             ss = Math.max(0, Math.floor(duracaoTotal / 2) - Math.floor(duracao / 2));
@@ -227,6 +229,7 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
             ss = Math.max(0, Math.floor(duracaoTotal - duracao));
         }
 
+        // Corta o vídeo
         videoCortado = path.join(__dirname, 'corte_' + Date.now() + '.mp4');
         await execAsync(
             `${FFMPEG_BIN} -y -ss ${ss} -i "${inputPath}" -t ${duracao} -c copy "${videoCortado}"`,
@@ -235,20 +238,26 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
 
         if (temAudio) {
             await responder('🎬🔊 Criando figurinha com som...');
-            // ✅ Correção: wa-sound-sticker 5.14+ removeu sendSoundSticker
-            // Use sendSticker com opção audio
+            // ✅ wa-sound-sticker@1.0.1 usa sendSoundSticker (COM SOM)
             try {
-                const { sendSticker } = await import('wa-sound-sticker');
-                await sendSticker(from, videoCortado, {
-                    audio: true,
+                const { sendSoundSticker } = await import('wa-sound-sticker');
+                await sendSoundSticker(sock, from, {
+                    filePath: videoCortado,
+                    useVideoAudio: true,
+                    fit: 'cover',
                     packName: 'WolfieBot',
-                    publisher: 'WolfieBot'
+                    publisher: 'WolfieBot',
                 });
             } catch (e) {
-                console.log('[sticker] sendSticker falhou:', e.message);
-                // fallback: enviar como figurinha comum
-                const result = await StickEngine.create(fs.readFileSync(videoCortado), { fit: 'cover' });
-                await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
+                console.log('[sticker] sendSoundSticker falhou:', e.message);
+                // Fallback: figurinha comum
+                try {
+                    const result = await StickEngine.create(fs.readFileSync(videoCortado), { fit: 'cover' });
+                    await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
+                } catch (e2) {
+                    console.log('[sticker] fallback figurinha comum falhou:', e2.message);
+                    await responder('❌ Falha ao criar figurinha com som.');
+                }
             }
         } else {
             await responder('🎬 Criando figurinha...');
@@ -266,6 +275,7 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
 }
 
 // ========== Exportações ==========
+
 module.exports = {
     baixarVideoDoLink,
     executarPlay,

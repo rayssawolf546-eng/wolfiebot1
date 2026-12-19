@@ -1833,7 +1833,7 @@ case 'sticker': {
                 await responder('🏆 *TOP 10 JOGOS*\n\n' + txt, top.map(u => u.id));
                 break;
             }
-            const top = extras.getRankTipo(tipo, 10);
+            const top = extras.getRankTipo(tipo, 10, from);
             if (!top || top.length === 0) return responder('❌ Nenhum rank encontrado para "' + tipo + '".');
             const txt = top.map((u, i) => (i + 1) + '. @' + normalizarId(u.id) + ' — ' + u.porcentagem + '%').join('\n');
             await responder('🏆 *RANK ' + tipo.toUpperCase() + '*\n\n' + txt, top.map(u => u.id));

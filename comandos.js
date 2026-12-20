@@ -79,11 +79,22 @@ const FRASES_SLUT_FALHA = [
     '😬 Deu ruim! Você perdeu *{amount} moedas*.',
     '🤡 A noite não rendeu e você pagou *{amount} moedas*.'
 ];
+const FRASES_PAGAR_NAO_PRESO = [
+    '💸 @{pagador} tentou pagar a fiança de @{alvo}, mas @{alvo} *não está preso*! O governo amou seu dindin e ficou com *{amount} moedas* de taxa administrativa. 😂',
+    '🏛️ @{pagador} quis bancar @{alvo}, só que @{alvo} tá solto! O governo agradece a doação de *{amount} moedas*. 🙏',
+    '🤡 @{pagador} pagou fiança pra quem nem tá preso! @{alvo} riu, e o governo ficou com *{amount} moedas*.',
+    '💰 @{pagador} doou *{amount} moedas* pro governo sem querer. @{alvo} não estava preso, mas o dindin já era. 😂',
+    '🚔 @{pagador} tentou soltar @{alvo}, mas @{alvo} já tava solto! O governo embolsou *{amount} moedas* de taxa. 💸',
+    '😅 @{pagador} pagou *{amount} moedas* de fiança pra @{alvo}, só que @{alvo} nem tava preso! O governo agradece.',
+    '🤑 O governo amou o dindin de @{pagador}! @{alvo} não estava preso, mas *{amount} moedas* foram pro bolso do Estado.',
+    '😂 @{pagador} foi tentar ajudar @{alvo} e acabou doando *{amount} moedas* pro governo. @{alvo} não estava preso!'
+];
 
 function sortearFrase(lista, amount, alvo = '') {
     const frase = lista[Math.floor(Math.random() * lista.length)];
     return frase.replace(/{amount}/g, amount).replace(/{alvo}/g, alvo);
 }
+
 
 const BANDEIRAS = [
     { emoji: '🇧🇷', nome: 'brasil' }, { emoji: '🇺🇸', nome: 'estados unidos' },
@@ -2069,21 +2080,71 @@ case 'badaction': {
 }
 
         case 'pagar': {
-            const alvo = msg.message.extendedTextMessage?.contextInfo?.mentionedJid?.[0]
-                || msg.message.extendedTextMessage?.contextInfo?.participant;
-            if (!alvo) return responder('❌ Marque a pessoa presa ou responda a mensagem dela com /pagar!');
-            const prisao = eco.tempoRestantePreso(alvo, from);
-            if (!prisao) return responder('❌ Essa pessoa não está presa neste grupo.');
-            const user = eco.getUser(sender, from);
-            const fianca = eco.valorFianca(alvo, from);
-            if (user.carteira < fianca) return responder('❌ Você não tem moedas suficientes. Fiança: *' + fianca + ' moedas*');
-            user.carteira -= fianca;
-            eco.soltar(alvo, from);
-            eco.salvar();
-            await responder('💸 @' + normalizarId(sender) + ' pagou a fiança de *' + fianca + ' moedas* e soltou @' + normalizarId(alvo) + '!', [sender, alvo]);
-            break;
+    const alvo = msg.message.extendedTextMessage?.contextInfo?.mentionedJid?.[0]
+        || msg.message.extendedTextMessage?.contextInfo?.participant;
+    if (!alvo) return responder('❌ Marque a pessoa ou responda a mensagem dela com */pagar*!');
+
+    const alvoNorm = normalizarId(alvo);
+    const pagadorNorm = normalizarId(sender);
+    if (alvoNorm === pagadorNorm) return responder('❌ Você não pode pagar fiança pra si mesmo(a).');
+
+    // 1. Verifica se o alvo está preso NESTE grupo
+    const prisao = eco.tempoRestantePreso(alvo, from);
+
+    if (prisao) {
+        // ✅ Alvo está preso — comportamento normal de pagar fiança
+        const fianca = eco.valorFianca(alvo, from);
+        const pagador = eco.getUser(sender, from);
+
+        if (pagador.carteira + pagador.banco < fianca) {
+            return responder('❌ Você não tem *' + fianca + ' moedas* pra pagar a fiança de @' + alvoNorm + '!', [alvo]);
         }
 
+        const cobranca = eco.cobrar(sender, fianca, from);
+        eco.soltar(alvo, from);
+
+        let sufixo = '';
+        if (cobranca.emprestimo > 0) {
+            sufixo = ' ⚠️ *Empréstimo automático de ' + cobranca.emprestimo + ' moedas* (banco ficou negativo).';
+        } else if (cobranca.veioDoBanco > 0) {
+            sufixo = ' (pegou *' + cobranca.veioDoBanco + ' moedas* do banco automaticamente)';
+        }
+
+        return responder(
+            '💸 @' + pagadorNorm + ' pagou *' + fianca + ' moedas* de fiança e soltou @' + alvoNorm + '! 🎉' + sufixo,
+            [sender, alvo]
+        );
+    }
+
+    // 2. ❌ Alvo NÃO está preso — cobra taxa aleatória do pagador
+    const pagador = eco.getUser(sender, from);
+    const totalDisponivel = pagador.carteira + pagador.banco;
+
+    if (totalDisponivel <= 0) {
+        return responder('😂 @' + alvoNorm + ' não está preso, e você tá tão liso(a) que não tem nem pra doar pro governo!', [alvo]);
+    }
+
+    const valor = sortearValorPagamento(totalDisponivel);
+    const cobranca = eco.cobrar(sender, valor, from);
+
+    let sufixo = '';
+    if (cobranca.emprestimo > 0) {
+        sufixo = ' ⚠️ *Empréstimo automático de ' + cobranca.emprestimo + ' moedas* (banco ficou negativo).';
+    } else if (cobranca.veioDoBanco > 0) {
+        sufixo = ' (pegou *' + cobranca.veioDoBanco + ' moedas* do banco automaticamente)';
+    }
+
+    const frase = sortearFrase(FRASES_PAGAR_NAO_PRESO, valor, alvoNorm)
+        .replace(/{pagador}/g, pagadorNorm)
+        .replace(/{alvo}/g, alvoNorm);
+
+    return responder(frase + sufixo, [sender, alvo]);
+}
+function sortearValorPagamento(totalDisponivel) {
+    if (totalDisponivel <= 0) return 0;
+    // Sorteia entre 1 e o total disponível
+    return Math.floor(Math.random() * totalDisponivel) + 1;
+}
         case 'cockfight':
         case 'cf': {
             const aposta = parseInt(args[0]) || 10;

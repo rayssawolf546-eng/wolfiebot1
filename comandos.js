@@ -14,6 +14,16 @@ const { responderAdulto, estaAtivo, tratarAdulto, processarAdulto } = require('.
 const { iniciarAkinator, responderAkinator, pararAkinator } = require('./akinator');
 const extras = require('./extras');
 const eco = require('./economia');
+
+// 🔑 Helper para garantir que o módulo economia está carregado e com os métodos
+function getEco() {
+    try {
+        const e = require('./economia');
+        return e;
+    } catch {
+        return eco;
+    }
+}
 const { ehEco } = require('./memoria');
 
 const MEU_NUMERO = '5517991840116';
@@ -234,14 +244,14 @@ async function registrarMapaLid(sock, sender, msg) {
     try {
         if (sender && String(sender).endsWith('@lid')) {
             const pn = await sock.signalRepository?.lidMapping?.getPNForLID?.(sender);
-            if (pn) eco.registrarPar(sender, pn);
+            if (pn) getEco().registrarPar(sender, pn);
         }
         const mentioned = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
         for (const m of mentioned) {
             if (String(m).endsWith('@lid')) {
                 try {
                     const pn = await sock.signalRepository?.lidMapping?.getPNForLID?.(m);
-                    if (pn) eco.registrarPar(m, pn);
+                    if (pn) getEco().registrarPar(m, pn);
                 } catch {}
             }
         }
@@ -257,8 +267,8 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
     // 🔑 Salva nome e grupo do usuário na economia (leaderboard usa isso)
     if (sender) {
         try {
-            if (msg.pushName) eco.setNome(sender, msg.pushName);
-            if (isGroup) eco.getUser(sender, from);
+            if (msg.pushName) getEco().setNome(sender, msg.pushName);
+if (isGroup) getEco().getUser(sender, from);
         } catch {}
     }
 
@@ -395,7 +405,7 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
     ]);
 
     if (COMANDOS_ECONOMIA.has(comando)) {
-        const prisao = eco.tempoRestantePreso(sender, from);
+        const prisao = getEco().tempoRestantePreso(sender, from);
         if (prisao) {
             const tempoTexto = (prisao.horas > 0 ? prisao.horas + 'h ' : '') + prisao.minutos + 'm ' + prisao.segundos + 's';
             return responder(
@@ -1927,7 +1937,7 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             break;
         }
 
-    case 'balance':
+case 'balance':
 case 'saldo':
 case 'carteira': {
     const user = eco.getUser(sender, from);
@@ -1994,7 +2004,7 @@ case 'trabalhar': {
         }
 
         case 'crime': {
-            const res = eco.crime(sender);
+            const res = eco.crime(sender, from);
             if (res.erro) return responder('❌ ' + res.erro);
             if (res.sucesso) await responder(sortearFrase(FRASES_CRIME_SUCESSO, res.ganho));
             else await responder(sortearFrase(FRASES_CRIME_FALHA, res.multa));
@@ -2002,7 +2012,7 @@ case 'trabalhar': {
         }
 
         case 'slut': {
-            const res = eco.slut(sender);
+            const res = eco.slut(sender, from);
             if (res.erro) return responder('❌ ' + res.erro);
             if (res.risco) await responder(sortearFrase(FRASES_SLUT_FALHA, res.multa));
             else await responder(sortearFrase(FRASES_SLUT, res.ganho));
@@ -2014,7 +2024,7 @@ case 'trabalhar': {
                 || msg.message.extendedTextMessage?.contextInfo?.participant;
             if (!alvo) return responder('❌ Marque alguém ou responda a mensagem com /rob!');
             if (normalizarId(alvo) === normalizarId(sender)) return responder('❌ Você não pode roubar você mesmo.');
-            const res = eco.roubar(sender, alvo);
+            const res = eco.roubar(sender, alvo, from);
             if (res.erro) return responder('❌ ' + res.erro);
             const alvoNum = normalizarId(alvo);
             if (!res.sucesso) await responder(sortearFrase(FRASES_ROB_FALHA, res.multa, alvoNum), [alvo]);
@@ -2026,21 +2036,21 @@ case 'trabalhar': {
         case 'comprar': {
             const itemId = args[0]?.toLowerCase();
             if (!itemId) return responder('❌ Use: */buy <item>*\nItens: ' + Object.keys(eco.MERCADO).join(', '));
-            const res = eco.comprarItem(sender, itemId, 1);
+            const res = eco.comprarItem(sender, itemId, 1, from);
             if (res.erro) return responder('❌ ' + res.erro);
             await responder('✅ Você comprou *' + res.item.nome + '* por *' + res.total + ' moedas*!');
             break;
         }
 
-       case 'ga':
+   case 'ga':
 case 'goodaction': {
-    const res = eco.goodAction(sender);
+    const res = eco.goodAction(sender, from);
     if (res.erro) return responder('❌ ' + res.erro);
     await responder('💚 *BOA AÇÃO* 💚\n\n' + res.frase);
     break;
-}
+}a
 
-     case 'ba':
+   case 'ba':
 case 'badaction': {
     const res = eco.badAction(sender, from);
     if (res.erro) return responder('❌ ' + res.erro);
@@ -2077,7 +2087,7 @@ case 'badaction': {
         case 'cockfight':
         case 'cf': {
             const aposta = parseInt(args[0]) || 10;
-            const res = eco.cockfight(sender, aposta);
+            const res = eco.cockfight(sender, aposta, from);
             if (res.erro) return responder('❌ ' + res.erro);
             if (res.vitoria) await responder('🐓 Seu galo venceu! Você ganhou *' + res.ganho + ' moedas*!');
             else {
@@ -2099,7 +2109,7 @@ case 'badaction': {
         case 'corrida':
         case 'cavalo': {
             const aposta = parseInt(args[0]) || 10;
-            const res = eco.corridaCavalo(sender, aposta);
+            const res = eco.corridaCavalo(sender, aposta, from);
             if (res.erro) return responder('❌ ' + res.erro);
             const nomes = ['🐎 Cavalo 1 (seu)', '🐎 Cavalo 2', '🐎 Cavalo 3', '🐎 Cavalo 4', '🐎 Cavalo 5', '🐎 Cavalo 6'];
             let pista = '🏁 *CORRIDA DE CAVALOS* 🏁\n\n';

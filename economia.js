@@ -579,6 +579,7 @@ module.exports = {
     prender,
     estaPreso,
     soltar,
-    tempoRestantePreso,
-    valorFianca
+     tempoRestantePreso,
+    valorFianca,
+    cobrar
 };

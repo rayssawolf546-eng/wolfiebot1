@@ -272,6 +272,7 @@ async function registrarMapaLid(sock, sender, msg) {
 }
 async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO, historicoChavesChat) {
     const cfg = getChatConfig(from);
+    console.log('[debug] from=' + JSON.stringify(from) + ' wolfieIA=' + cfg.wolfieIA + ' bot=' + cfg.bot);
     const responder = (txt, mentions = []) => sock.sendMessage(from, { text: txt, mentions }, { quoted: msg });
     await registrarMapaLid(sock, sender, msg);
 
@@ -504,21 +505,20 @@ if (cfg.bot && cfg.wolfieIA && body.trim().length > 0 && !ehEco(body.trim()) && 
         return;
     }
 
-    if (comando === 'poly') {
-        const acao = args[0]?.toLowerCase();
-        if (acao === 'on') {
-            cfg.poly = true;
-            cfg.wolfieIA = true;
-            salvarBanco();
-            return responder('🎭 *Modo PolyBuzz ATIVADO neste chat!* Agora as conversas com o Wolfie serão mais narrativas e imersivas.');
-        }
-        if (acao === 'off') {
-            cfg.poly = false;
-            salvarBanco();
-            return responder('💤 *Modo PolyBuzz DESATIVADO neste chat!*');
-        }
-        return responder('❌ Use: */poly on* ou */poly off*');
+  if (comando === 'poly') {
+    const acao = args[0]?.toLowerCase();
+    if (acao === 'on') {
+        cfg.poly = true;
+        salvarBanco();
+        return responder('🎭 *Modo PolyBuzz ATIVADO neste chat!* Agora as conversas com o Wolfie serão mais narrativas e imersivas.');
     }
+    if (acao === 'off') {
+        cfg.poly = false;
+        salvarBanco();
+        return responder('💤 *Modo PolyBuzz DESATIVADO neste chat!*');
+    }
+    return responder('❌ Use: */poly on* ou */poly off*');
+}
     if (comando === 'boasvindas') {
         const acao = args[0]?.toLowerCase();
         const novaMsg = args.slice(1).join(' ');

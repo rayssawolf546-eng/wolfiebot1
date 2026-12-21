@@ -367,25 +367,26 @@ if (isGroup) getEco().getUser(sender, from);
     }
 
     if (!body.startsWith(PREFIXO)) {
-        // 🔑 Modo +18 só responde se o Wolfie IA estiver DESLIGADO (senão o Wolfie IA responde)
-        if (cfg.bot && !cfg.wolfieIA && body.trim().length > 0 && estaAtivo(from) && !ehEco(body.trim()) && !msg.key.fromMe) {
-            const falouComigo = foiMencionadoOuCitado(msg, sock);
-            if (!isGroup || falouComigo) {
-                const nomeA = msg.pushName || sender.split('@')[0];
-                const adulto = await responderAdulto(from, nomeA, body.trim());
-                if (adulto) return responder(adulto);
-            }
-        }
-        // 🔑 Wolfie IA só responde se cfg.wolfieIA estiver LIGADO
-        if (cfg.bot && cfg.wolfieIA && body.trim().length > 0 && !ehEco(body.trim()) && !msg.key.fromMe) {
-            const falouComigo = foiMencionadoOuCitado(msg, sock);
-            if (!isGroup || falouComigo) {
-                const nomeUser = msg.pushName || sender.split('@')[0];
-                const perfilUser = extras.getPerfil(sender);
-                const falaWolfie = await responderComoWolfie(from, nomeUser, body.trim(), cfg.perso || '', !!cfg.poly, !!cfg.filtro, perfilUser.genero);
-                if (falaWolfie) await responder(falaWolfie);
-            }
-        }
+     // 🔥 MODO +18 — responde INDEPENDENTEMENTE do Wolfie
+if (cfg.bot && body.trim().length > 0 && estaAtivo(from) && !ehEco(body.trim()) && !msg.key.fromMe) {
+    const falouComigo = foiMencionadoOuCitado(msg, sock);
+    if (!isGroup || falouComigo) {
+        const nomeA = msg.pushName || sender.split('@')[0];
+        const adulto = await responderAdulto(from, nomeA, body.trim());
+        if (adulto) return responder(adulto);
+    }
+}
+
+// 🐺 WOLFIE IA — responde SOMENTE se cfg.wolfieIA estiver true
+if (cfg.bot && cfg.wolfieIA && body.trim().length > 0 && !ehEco(body.trim()) && !msg.key.fromMe) {
+    const falouComigo = foiMencionadoOuCitado(msg, sock);
+    if (!isGroup || falouComigo) {
+        const nomeUser = msg.pushName || sender.split('@')[0];
+        const perfilUser = extras.getPerfil(sender);
+        const falaWolfie = await responderComoWolfie(from, nomeUser, body.trim(), cfg.perso || '', !!cfg.poly, !!cfg.filtro, perfilUser.genero);
+        if (falaWolfie) await responder(falaWolfie);
+    }
+}
         return;
     }
 

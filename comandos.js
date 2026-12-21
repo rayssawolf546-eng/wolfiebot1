@@ -10,7 +10,7 @@ const { getChatConfig, salvarBanco } = require('./config');
 const { iniciarQuiz, iniciarForca, iniciarStop, verificarJogosChat, pararJogosModulo } = require('./jogos');
 const { executarPlay, executarSticker } = require('./funcoes_midia');
 const { responderComoWolfie } = require('./wolfie_ia');
-const { responderAdulto, estaAtivo, tratarAdulto, processarAdulto } = require('./adulto');
+const { tratarAdulto, processarAdulto } = require('./adulto');
 const { iniciarAkinator, responderAkinator, pararAkinator } = require('./akinator');
 const extras = require('./extras');
 const eco = require('./economia');
@@ -368,15 +368,6 @@ if (isGroup) getEco().getUser(sender, from);
     }
 
     if (!body.startsWith(PREFIXO)) {
-     // 🔥 MODO +18 — responde INDEPENDENTEMENTE do Wolfie
-if (cfg.bot && body.trim().length > 0 && estaAtivo(from) && !ehEco(body.trim()) && !msg.key.fromMe) {
-    const falouComigo = foiMencionadoOuCitado(msg, sock);
-    if (!isGroup || falouComigo) {
-        const nomeA = msg.pushName || sender.split('@')[0];
-        const adulto = await responderAdulto(from, nomeA, body.trim());
-        if (adulto) return responder(adulto);
-    }
-}
 
 // 🐺 WOLFIE IA — responde SOMENTE se cfg.wolfieIA estiver true
 if (cfg.bot && cfg.wolfieIA && body.trim().length > 0 && !ehEco(body.trim()) && !msg.key.fromMe) {

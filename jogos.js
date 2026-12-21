@@ -226,45 +226,70 @@ async function iniciarStop(sock, from, responder) {
     const alfabeto = 'ABCDEFGHIJLMNOPQRSTUV';
     const letra = alfabeto[Math.floor(Math.random() * alfabeto.length)];
     const respostas = new Map();
+const timer = setTimeout(async () => {
+    partidasStop.delete(from);
+    if (respostas.size === 0) {
+        return sock.sendMessage(from, { text: '⏰ *STOP ENCERRADO!* Ninguém enviou respostas a tempo.' });
+    }
 
-    const timer = setTimeout(async () => {
-        partidasStop.delete(from);
-        if (respostas.size === 0) {
-            return sock.sendMessage(from, { text: '⏰ *STOP ENCERRADO!* Ninguém enviou respostas a tempo.' });
-        }
+    let placar = '🛑 *RESULTADO DO STOP (Letra ' + letra + ')* 🛑\n\n';
+    const mencoes = [];
+    const ranking = [];
 
-        let placar = '🛑 *RESULTADO DO STOP (Letra ' + letra + ')* 🛑\n\n';
-        const mencoes = [];
+    for (const [jogador, lista] of respostas.entries()) {
+        mencoes.push(jogador);
+        const prompt = `Avalie um jogo de Stop/Adedonha na letra "${letra}". Categorias: [Nome, Animal, Cor, Fruta, País]. Respostas do jogador: ${JSON.stringify(lista)}. Desclassifique (false) se não começar com "${letra}" ou se for palavra inventada/fake (ex: cor "Osvaldo"). Retorne APENAS JSON: {"validas": [true, false, true, true, false]}`;
+        let validas = [false, false, false, false, false];
+        try {
+            const res = await pedirIAJSON(prompt);
+            validas = res.validas || validas;
+        } catch {}
 
-        for (const [jogador, lista] of respostas.entries()) {
-            mencoes.push(jogador);
-            const prompt = `Avalie um jogo de Stop/Adedonha na letra "${letra}". Categorias: [Nome, Animal, Cor, Fruta, País]. Respostas do jogador: ${JSON.stringify(lista)}. Desclassifique (false) se não começar com "${letra}" ou se for palavra inventada/fake (ex: cor "Osvaldo"). Retorne APENAS JSON: {"validas": [true, false, true, true, false]}`;
-            let validas = [false, false, false, false, false];
-            try {
-                const res = await pedirIAJSON(prompt);
-                validas = res.validas || validas;
-            } catch {}
+        const nomesCats = ['Nome', 'Animal', 'Cor', 'Fruta', 'País'];
+        let pontos = 0;
+        let palavrasValidas = 0;
+        let detalhes = [];
 
-            const nomesCats = ['Nome', 'Animal', 'Cor', 'Fruta', 'País'];
-            let pontos = 0;
-            let detalhes = [];
-
-            for (let i = 0; i < 5; i++) {
-                const respUser = (lista[i] || '').trim();
-                if (validas[i]) {
-                    pontos += 10;
-                    detalhes.push('✅ ' + nomesCats[i] + ': ' + respUser);
-                } else {
-                    detalhes.push('❌ ' + nomesCats[i] + ': ' + (respUser || 'Vazio') + ' *(Desclassificado)*');
-                }
+        for (let i = 0; i < 5; i++) {
+            const respUser = (lista[i] || '').trim();
+            if (validas[i]) {
+                pontos += 10;
+                palavrasValidas += 1;
+                detalhes.push('✅ ' + nomesCats[i] + ': ' + respUser);
+            } else {
+                detalhes.push('❌ ' + nomesCats[i] + ': ' + (respUser || 'Vazio') + ' *(Desclassificado)*');
             }
-            if (pontos > 0) require('./extras').adicionarPontosJogos(jogador, pontos);
-            placar += '👤 @' + jogador.split('@').shift() + ' — *' + pontos + ' pts*\n' + detalhes.join('\n') + '\n\n';
         }
 
-        await sock.sendMessage(from, { text: placar, mentions: mencoes });
-    }, 45000);
+        if (pontos > 0) require('./extras').adicionarPontosJogos(jogador, pontos);
 
+        ranking.push({
+            jogador,
+            pontos,
+            palavrasValidas,
+            detalhes
+        });
+    }
+
+    // 🔑 Ordena por pontos (maior primeiro)
+    ranking.sort((a, b) => b.pontos - a.pontos);
+
+    // 🔑 Descobre quem marcou mais pontos e quem teve mais palavras válidas
+    const maiorPontuacao = ranking[0]?.pontos || 0;
+    const maiorPalavras = Math.max(...ranking.map(r => r.palavrasValidas));
+
+    for (const r of ranking) {
+        const tagPontos = r.pontos === maiorPontuacao && maiorPontuacao > 0 ? ' 🏆 *MAIS PONTOS*' : '';
+        const tagPalavras = r.palavrasValidas === maiorPalavras && maiorPalavras > 0 ? ' 📚 *MAIS PALAVRAS VÁLIDAS*' : '';
+        placar += '👤 @' + r.jogador.split('@').shift() + ' — *' + r.pontos + ' pts* (' + r.palavrasValidas + ' válidas)' + tagPontos + tagPalavras + '\n' + r.detalhes.join('\n') + '\n\n';
+    }
+
+    placar += '━━━━━━━━━━━━━━━━━━\n';
+    placar += '🏁 *FIM DA RODADA!* O jogo Stop foi encerrado.\n';
+    placar += '💡 Use */stop* para começar uma nova rodada.';
+
+    await sock.sendMessage(from, { text: placar, mentions: mencoes });
+}, 45000);
     partidasStop.set(from, { letra, respostas, timer });
 
     await responder('🛑 *ADEDONHA / STOP INICIADO!* 🛑\n\n' +

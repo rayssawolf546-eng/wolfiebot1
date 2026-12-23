@@ -1291,66 +1291,77 @@ if (cfg.bot && cfg.wolfieIA && body.trim().length > 0 && !ehEco(body.trim()) && 
             await executarPlay(sock, from, msg, args.join(' '), responder);
             break;
 
-        case 's':
-        case 'sticker': {
-            const quoted = msg.message.extendedTextMessage?.contextInfo?.quotedMessage;
-            const targetMsg = quoted ? { message: quoted } : msg;
-            const isImage = targetMsg.message?.imageMessage;
-            const isVideo = targetMsg.message?.videoMessage;
-            const isSticker = targetMsg.message?.stickerMessage;
+       case 's':
+case 'sticker': {
+    const quoted = msg.message.extendedTextMessage?.contextInfo?.quotedMessage;
+    const stanzaId = msg.message.extendedTextMessage?.contextInfo?.stanzaId;
+    const targetMsg = quoted
+        ? { key: { remoteJid: from, id: stanzaId, fromMe: false }, message: quoted }
+        : msg;
+    const isImage = targetMsg.message?.imageMessage;
+    const isVideo = targetMsg.message?.videoMessage;
+    const isSticker = targetMsg.message?.stickerMessage;
+    const isAudio = targetMsg.message?.audioMessage;
 
-            let duracao = 20;
-            let textoLimpo = texto;
-            const matchDur = texto.match(/^(\d+)\s*(.*)/);
-            if (matchDur) {
-                duracao = parseInt(matchDur[1]) || 20;
-                textoLimpo = matchDur[2].trim();
-            }
+                let duracao = 17;
+    let textoLimpo = texto;
+    const matchDur = texto.match(/^(\d+)\s*(.*)/);
+    if (matchDur) {
+        duracao = parseInt(matchDur[1]) || 17;
+        textoLimpo = matchDur[2].trim();
+    }
 
-            const matchLink = textoLimpo.match(/(https?:\/\/[^\s]+)/);
+    const matchLink = textoLimpo.match(/(https?:\/\/[^\s]+)/);
 
-            let inputPath = null;
-            const tempFiles = [];
+    let inputPath = null;
+    const tempFiles = [];
 
-            try {
-                if (isImage || isVideo) {
-                    await responder('🎨 Criando figurinha...');
-                    const buffer = await downloadMediaMessage(targetMsg, 'buffer', {});
-                    const ext = isVideo ? '.mp4' : '.jpg';
-                    inputPath = path.join(__dirname, 'stk_in_' + Date.now() + ext);
-                    fs.writeFileSync(inputPath, buffer);
-                    tempFiles.push(inputPath);
-                } else if (isSticker) {
-                    await responder('🎨 Convertendo figurinha...');
-                    const buffer = await downloadMediaMessage(targetMsg, 'buffer', {});
-                    inputPath = path.join(__dirname, 'stk_in_' + Date.now() + '.webp');
-                    fs.writeFileSync(inputPath, buffer);
-                    tempFiles.push(inputPath);
-                } else if (matchLink) {
-                    await responder('🎨 Baixando mídia do link...');
-                    const { baixarVideoDoLink } = require('./funcoes_midia');
-                    const baixou = await baixarVideoDoLink(matchLink[0], responder);
-                    if (baixou.erro) return responder(baixou.erro);
-                    inputPath = baixou.path;
-                    tempFiles.push(inputPath);
-                } else {
-                    return responder('❌ Responda uma foto/vídeo/figurinha ou mande */s [duração] [link]* para criar a figurinha!');
-                }
-
-                if (!inputPath || !fs.existsSync(inputPath)) return responder('❌ Não consegui obter o arquivo.');
-
-                await executarSticker(sock, from, msg, inputPath, responder, 'inicio', duracao);
-
-            } catch (e) {
-                console.log('[sticker] erro:', e.message);
-                await responder('❌ Erro ao criar figurinha: ' + e.message);
-            } finally {
-                for (const f of tempFiles) {
-                    if (fs.existsSync(f)) { try { fs.unlinkSync(f); } catch {} }
-                }
-            }
-            break;
+    try {
+        if (isImage || isVideo) {
+            await responder('🎨 Criando figurinha...');
+            const buffer = await downloadMediaMessage(targetMsg, 'buffer', {});
+            const ext = isVideo ? '.mp4' : '.jpg';
+            inputPath = path.join(__dirname, 'stk_in_' + Date.now() + ext);
+            fs.writeFileSync(inputPath, buffer);
+            tempFiles.push(inputPath);
+        } else if (isSticker) {
+            await responder('🎨 Convertendo figurinha...');
+            const buffer = await downloadMediaMessage(targetMsg, 'buffer', {});
+            inputPath = path.join(__dirname, 'stk_in_' + Date.now() + '.webp');
+            fs.writeFileSync(inputPath, buffer);
+            tempFiles.push(inputPath);
+        } else if (isAudio) {
+            await responder('🎨 Criando figurinha de áudio...');
+            const buffer = await downloadMediaMessage(targetMsg, 'buffer', {});
+            inputPath = path.join(__dirname, 'stk_in_' + Date.now() + '.ogg');
+            fs.writeFileSync(inputPath, buffer);
+            tempFiles.push(inputPath);
+        } else if (matchLink) {
+            await responder('🎨 Baixando mídia do link...');
+            const { baixarVideoDoLink } = require('./funcoes_midia');
+            const baixou = await baixarVideoDoLink(matchLink[0], responder);
+            if (baixou.erro) return responder(baixou.erro);
+            inputPath = baixou.path;
+            tempFiles.push(inputPath);
+        } else {
+            return responder('❌ Responda uma foto/vídeo/figurinha/áudio ou mande */s [duração] [link]* para criar a figurinha!');
         }
+
+        if (!inputPath || !fs.existsSync(inputPath)) return responder('❌ Não consegui obter o arquivo.');
+
+        const tipo = isAudio ? 'audio' : 'inicio';
+        await executarSticker(sock, from, msg, inputPath, responder, tipo, duracao);
+
+    } catch (e) {
+        console.log('[sticker] erro:', e.message);
+        await responder('❌ Erro ao criar figurinha: ' + e.message);
+    } finally {
+        for (const f of tempFiles) {
+            if (fs.existsSync(f)) { try { fs.unlinkSync(f); } catch {} }
+        }
+    }
+    break;
+}
 
         case 'vid':
         case 'video': {

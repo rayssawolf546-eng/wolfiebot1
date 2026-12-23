@@ -305,8 +305,22 @@ async function executarSticker(sock, from, msg, inputPath, responder, posicao = 
     console.log('[sticker] posicao:', posicao, '| duracao:', duracao, 's');
 
     try {
+        const ext = path.extname(inputPath).toLowerCase();
+
+        // Imagem (jpg, jpeg, png) → StickEngine direto (sem ffmpeg)
+        if (ext === '.jpg' || ext === '.jpeg' || ext === '.png') {
+            await responder('🎨 Criando figurinha...');
+            const imgBuffer = fs.readFileSync(inputPath);
+            const result = await StickEngine.create(imgBuffer, {
+                fit: 'contain',
+                cropBorders: false
+            });
+            await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
+            return;
+        }
+
         // GIF
-        if (inputPath.toLowerCase().endsWith('.gif')) {
+        if (ext === '.gif') {
             await responder('🎬 Criando figurinha...');
             const gifBuffer = fs.readFileSync(inputPath);
             const result = await StickEngine.create(gifBuffer, {
@@ -318,8 +332,8 @@ async function executarSticker(sock, from, msg, inputPath, responder, posicao = 
             return;
         }
 
-        // Áudio → figurinha com som (wa-sound-sticker)
-        if (inputPath.toLowerCase().endsWith('.ogg') || inputPath.toLowerCase().endsWith('.mp3') || inputPath.toLowerCase().endsWith('.m4a')) {
+        // Áudio (ogg, mp3, m4a) → wa-sound-sticker
+        if (ext === '.ogg' || ext === '.mp3' || ext === '.m4a') {
             await responder('🎬🔊 Criando figurinha de áudio...');
             try {
                 const { sendSoundSticker } = await import('wa-sound-sticker');
@@ -337,7 +351,7 @@ async function executarSticker(sock, from, msg, inputPath, responder, posicao = 
             return;
         }
 
-        // Vídeo (com ou sem som) → delega para processarVideoParaFigurinha
+        // Vídeo (mp4, webm, etc.) → processarVideoParaFigurinha
         await processarVideoParaFigurinha(sock, from, msg, inputPath, responder, duracao, posicao);
 
     } catch (e) {

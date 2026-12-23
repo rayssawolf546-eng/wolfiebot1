@@ -319,25 +319,27 @@ function cobrar(jid, valor, grupoId = null) {
     let emprestimo = 0;
 
     if (u.carteira >= valor) {
-        // Tem na carteira
         u.carteira -= valor;
     } else {
-        // Não tem tudo na carteira — pega o que tem
         const falta = valor - u.carteira;
         u.carteira = 0;
 
-        if (u.banco >= falta) {
-            // Banco cobre o resto
+        if (u.banco >= falta && u.banco >= 0) {
             u.banco -= falta;
             veioDoBanco = falta;
         } else {
-            // Banco não cobre tudo — pega o que tem do banco e o resto vira empréstimo (banco negativo)
-            const bancoDisponivel = u.banco;
-            u.banco = 0;
-            const faltaBanco = falta - bancoDisponivel;
-            u.banco = -faltaBanco;
-            veioDoBanco = bancoDisponivel;
-            emprestimo = faltaBanco;
+            // 🔑 Banco já está negativo (dívida existente) ou não cobre o valor
+            const bancoAtual = u.banco; // pode ser positivo ou negativo
+            const bancoPositivo = bancoAtual > 0 ? bancoAtual : 0;
+            const dividaAtual = bancoAtual < 0 ? -bancoAtual : 0;
+
+            const faltaAposPositivo = falta - bancoPositivo;
+            const novaDivida = faltaAposPositivo > 0 ? faltaAposPositivo : 0;
+            const dividaTotal = dividaAtual + novaDivida;
+
+            u.banco = dividaTotal > 0 ? -dividaTotal : 0;
+            veioDoBanco = bancoPositivo;
+            emprestimo = novaDivida;
         }
     }
 

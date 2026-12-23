@@ -1371,7 +1371,10 @@ if (cfg.bot && cfg.wolfieIA && body.trim().length > 0 && !ehEco(body.trim()) && 
         case 'vid':
         case 'video': {
             const quoted = msg.message.extendedTextMessage?.contextInfo?.quotedMessage;
-            const targetMsg = quoted ? { message: quoted } : msg;
+            const stanzaId = msg.message.extendedTextMessage?.contextInfo?.stanzaId;
+            const targetMsg = quoted
+                ? { key: { ...msg.key, id: stanzaId }, message: quoted }
+                : msg;
             const isSticker = targetMsg.message?.stickerMessage;
             const matchLink = texto.match(/(https?:\/\/[^\s]+)/);
             let inputPath = null;
@@ -1397,8 +1400,8 @@ if (cfg.bot && cfg.wolfieIA && body.trim().length > 0 && !ehEco(body.trim()) && 
 
                 const outPath = path.join(__dirname, 'vid_out_' + Date.now() + '.mp4');
                 const ffmpegBin = 'ffmpeg';
-                const cmdVid = `${ffmpegBin} -y -i "${inputPath}" -c:v libx264 -pix_fmt yuv420p -movflags +faststart -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" "${outPath}"`;
-                await new Promise((resolve, reject) => exec(cmdVid, { timeout: 40000 }, (err) => err ? reject(err) : resolve()));
+                const cmdVid = `${ffmpegBin} -y -i "${inputPath}" -c:v libx264 -preset ultrafast -threads 2 -pix_fmt yuv420p -movflags +faststart -vf "scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=black" "${outPath}"`;
+                await new Promise((resolve, reject) => exec(cmdVid, { timeout: 120000 }, (err) => err ? reject(err) : resolve()));
 
                 if (!fs.existsSync(outPath)) return responder('❌ Falha ao converter.');
 

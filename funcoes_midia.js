@@ -206,7 +206,7 @@ async function getDuracaoTotal(inputPath) {
 }
 
 // ========== Processar vídeo para figurinha (com ou sem som) ==========
-async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder, duracao = 20, posicao = 'inicio') {
+async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder, duracao = 17, posicao = 'inicio') {
     let videoCortado = null;
     try {
         const isGif = inputPath.toLowerCase().endsWith('.gif');
@@ -301,7 +301,7 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
 }
 
 // ========== Executar Sticker (ponto de entrada) ==========
-async function executarSticker(sock, from, msg, inputPath, responder, posicao = 'inicio', duracao = 20) {
+async function executarSticker(sock, from, msg, inputPath, responder, posicao = 'inicio', duracao = 17) {
     console.log('[sticker] posicao:', posicao, '| duracao:', duracao, 's');
 
     try {
@@ -318,12 +318,31 @@ async function executarSticker(sock, from, msg, inputPath, responder, posicao = 
             return;
         }
 
+        // Áudio → figurinha com som (wa-sound-sticker)
+        if (inputPath.toLowerCase().endsWith('.ogg') || inputPath.toLowerCase().endsWith('.mp3') || inputPath.toLowerCase().endsWith('.m4a')) {
+            await responder('🎬🔊 Criando figurinha de áudio...');
+            try {
+                const { sendSoundSticker } = await import('wa-sound-sticker');
+                await sendSoundSticker(sock, from, {
+                    filePath: inputPath,
+                    useVideoAudio: true,
+                    fit: 'contain',
+                    packName: 'WolfieBot',
+                    publisher: 'WolfieBot',
+                });
+            } catch (e) {
+                console.log('[sticker] áudio sendSoundSticker falhou:', e.message);
+                await responder('❌ Falha ao criar figurinha de áudio.');
+            }
+            return;
+        }
+
         // Vídeo (com ou sem som) → delega para processarVideoParaFigurinha
         await processarVideoParaFigurinha(sock, from, msg, inputPath, responder, duracao, posicao);
 
     } catch (e) {
         console.log('[sticker] erro geral:', e.message);
-        await responder('❌ Falha ao processar o vídeo.');
+        await responder('❌ Falha ao processar a mídia.');
     }
 }
 

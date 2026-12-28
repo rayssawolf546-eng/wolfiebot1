@@ -277,15 +277,15 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
     const responder = (txt, mentions = []) => sock.sendMessage(from, { text: txt, mentions }, { quoted: msg });
     await registrarMapaLid(sock, sender, msg);
 
-    // 🔑 GATE DE ALUGUEL (bloqueia tudo)
+     // 🔑 GATE DE ALUGUEL (só bloqueia no privado)
     const senderNum = aluguel.normalizarNum(sender);
     const ehDono = senderNum === aluguel.DONO;
     const comandoTexto = body.startsWith(PREFIXO) ? body.slice(PREFIXO.length).trim().split(/ +/)[0].toLowerCase() : '';
     const ehConnect = comandoTexto === 'connect';
 
-    if (!ehDono && !ehConnect) {
+    if (!isGroup && !ehDono && !ehConnect) {
         if (!aluguel.estaAtivo(senderNum)) {
-            if (process.env.DEBUG) console.log('[aluguel] bloqueado:', senderNum);
+            if (process.env.DEBUG) console.log('[aluguel] bloqueado (privado):', senderNum);
             return;
         }
     }

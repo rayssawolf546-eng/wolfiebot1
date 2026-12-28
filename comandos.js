@@ -556,7 +556,7 @@ if (cfg.bot && cfg.wolfieIA && body.trim().length > 0 && !ehEco(body.trim()) && 
         return responder('💤 *Modo PolyBuzz DESATIVADO neste chat!*');
     }
     return responder('❌ Use: */poly on* ou */poly off*');
-}
+    }
     if (comando === 'boasvindas') {
         const acao = args[0]?.toLowerCase();
         const novaMsg = args.slice(1).join(' ');

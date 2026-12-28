@@ -1426,29 +1426,26 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
             break;
         }
 
-        case 'desbloq': {
+           case 'desbloq': {
             const ehDono = msg.key.fromMe || aluguel.normalizarNum(sender) === aluguel.DONO;
             if (!ehDono) return responder('❌ Só o dono pode usar esse comando.');
 
             const numero = args[0];
-            if (!numero) return responder('❌ Use: */desbloq <número>*\nEx: /desbloq 5517991234567');
+            if (!numero) return responder('❌ Use: */desbloq <número>*');
             const numLimpo = aluguel.normalizarNum(numero);
-            if (numLimpo.length < 12) return responder('❌ Número inválido. Use DDI+DDD+número.');
+            if (numLimpo.length < 12) return responder('❌ Número inválido.');
 
-            await responder('⏳ Gerando código de pareamento para ' + numLimpo + '...');
+            await responder('⏳ Gerando código...');
 
             try {
                 const { criarInstancia } = require('./instancias');
                 const res = await criarInstancia(numLimpo);
-
                 if (res.erro) return responder('❌ ' + res.erro);
-
                 aluguel.ativarAluguel(numLimpo);
                 await responder(aluguel.mensagemDesbloq(numLimpo, res.codigo));
-                console.log('[desbloq] código gerado para', numLimpo, ':', res.codigo);
             } catch (e) {
                 console.log('[desbloq] erro:', e.message);
-                await responder('❌ Não consegui gerar o código. Tenta de novo em instantes.');
+                await responder('❌ Não consegui gerar o código.');
             }
             break;
         }

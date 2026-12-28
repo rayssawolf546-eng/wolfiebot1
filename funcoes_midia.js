@@ -108,78 +108,20 @@ async function baixarVideoDoLink(texto, responder) {
 
 // ========== Play (música) ==========
 
-async function executarPlay(sock, from, msg, texto, responder) {
-    if (!texto) return responder('❌ Digite o nome da música! Ex: */play Linkin Park Numb*');
-    await responder('🔎 Procurando...');
-
-    let finalizou = false;
-    const baseArq = path.join(__dirname, 'play_' + Date.now());
-    const arqFinal = baseArq + '.mp3';
-
-    const timerLimite = setTimeout(() => {
-        if (!finalizou) {
-            finalizou = true;
-            if (fs.existsSync(arqFinal)) fs.unlinkSync(arqFinal);
-            responder('❌ Não encontrei a música ou a busca passou de 3 minutos.');
-        }
-    }, 180000);
-
-    try {
-        const busca = await yts(texto);
-        const video = busca.videos?.[0];
-        if (!video) {
-            if (!finalizou) { finalizou = true; clearTimeout(timerLimite); return responder('❌ Música não encontrada.'); }
-            return;
-        }
-
         // 🔑 Título que vai como caption do áudio
         const titulo = video.title || 'Música';
 
+        // 🔑 NOVO: manda título, artista e duração ANTES de baixar
+        const artista = video.author?.name || '';
+        const duracao = video.timestamp || '';
+        try {
+            await responder('🎵 *' + titulo + '*' + (artista ? '\n👤 ' + artista : '') + (duracao ? '\n⏱️ ' + duracao : ''));
+        } catch (e) {
+            console.log('[play] erro ao mandar título:', e.message);
+        }
+
         const cookiesArg = fs.existsSync(COOKIES_PATH) ? `--cookies "${COOKIES_PATH}"` : '';
         const cmd = `${YTDLP_BIN} ${cookiesArg} --ffmpeg-location /usr/bin/ffmpeg --no-playlist --socket-timeout 30 -x --audio-format mp3 --audio-quality 5 -o "${baseArq}.%(ext)s" "${video.url}"`;
-
-        exec(cmd, { timeout: 170000 }, async (err, stdout, stderr) => {
-            if (finalizou) { if (fs.existsSync(arqFinal)) fs.unlinkSync(arqFinal); return; }
-            finalizou = true; clearTimeout(timerLimite);
-
-            if (err || !fs.existsSync(arqFinal) || fs.statSync(arqFinal).size < 1024) {
-                console.log('Erro yt-dlp:', stderr || err?.message);
-                if (fs.existsSync(arqFinal)) fs.unlinkSync(arqFinal);
-                return responder('❌ Não foi possível baixar essa música agora. Tente outro nome ou link.');
-            }
-
-            try {
-                await sock.sendMessage(from, {
-                    audio: fs.readFileSync(arqFinal),
-                    mimetype: 'audio/mpeg',
-                    ptt: false,
-                    caption: '🎵 ' + titulo   // 🔑 título como legenda do áudio
-                }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
-            } catch (e) {
-                console.log('[play] upload como áudio falhou:', e.message);
-                try {
-                    await sock.sendMessage(from, {
-                        document: fs.readFileSync(arqFinal),
-                        mimetype: 'audio/mpeg',
-                        fileName: titulo.replace(/[^\w\s-]/g, '').slice(0, 60) + '.mp3',  // 🔑 nome do arquivo com o título
-                        caption: '🎵 ' + titulo
-                    }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
-                } catch (e2) {
-                    console.log('[play] fallback documento falhou:', e2.message);
-                    await responder('❌ Falha ao enviar o áudio. Tente novamente.');
-                }
-            } finally {
-                if (fs.existsSync(arqFinal)) fs.unlinkSync(arqFinal);
-            }
-        });
-    } catch (e) {
-        if (!finalizou) {
-            finalizou = true;
-            clearTimeout(timerLimite);
-            await responder('❌ Erro ao procurar música.');
-        }
-    }
-}
 
 // ========== Detecção confiável de áudio ==========
 async function temAudioNoVideo(inputPath) {

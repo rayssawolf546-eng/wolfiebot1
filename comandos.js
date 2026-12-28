@@ -15,7 +15,6 @@ const { iniciarAkinator, responderAkinator, pararAkinator } = require('./akinato
 const extras = require('./extras');
 const eco = require('./economia');
 const aluguel = require('./aluguel');
-const { executarYt } = require('./funcoes_midia');
 
 // 🔑 Helper para garantir que o módulo economia está carregado e com os métodos
 function getEco() {

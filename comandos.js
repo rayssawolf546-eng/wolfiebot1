@@ -1392,9 +1392,10 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
             break;
         }
 
-        case 'desbloq': {
-            // 🔑 Só o dono pode usar
-            if (aluguel.normalizarNum(sender) !== aluguel.DONO) {
+         case 'desbloq': {
+            // 🔑 Considera dono se for o número do dono OU se a mensagem foi enviada pelo próprio bot (fromMe)
+            const ehDono = msg.key.fromMe || aluguel.normalizarNum(sender) === aluguel.DONO;
+            if (!ehDono) {
                 return responder('❌ Só o dono pode usar esse comando.');
             }
             const numero = args[0];
@@ -1403,7 +1404,6 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
             if (numLimpo.length < 12) return responder('❌ Número inválido. Use DDI+DDD+número. Ex: 5517991234567');
 
             try {
-                // 🔑 Gera o código de pareamento pro número do cliente
                 const codigo = await sock.requestPairingCode(numLimpo);
                 aluguel.ativarAluguel(numLimpo);
                 await responder(aluguel.mensagemDesbloq(numLimpo, codigo));

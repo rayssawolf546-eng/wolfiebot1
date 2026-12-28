@@ -1426,25 +1426,29 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
             break;
         }
 
-         case 'desbloq': {
-            // 🔑 Considera dono se for o número do dono OU se a mensagem foi enviada pelo próprio bot (fromMe)
+        case 'desbloq': {
             const ehDono = msg.key.fromMe || aluguel.normalizarNum(sender) === aluguel.DONO;
-            if (!ehDono) {
-                return responder('❌ Só o dono pode usar esse comando.');
-            }
+            if (!ehDono) return responder('❌ Só o dono pode usar esse comando.');
+
             const numero = args[0];
             if (!numero) return responder('❌ Use: */desbloq <número>*\nEx: /desbloq 5517991234567');
             const numLimpo = aluguel.normalizarNum(numero);
-            if (numLimpo.length < 12) return responder('❌ Número inválido. Use DDI+DDD+número. Ex: 5517991234567');
+            if (numLimpo.length < 12) return responder('❌ Número inválido. Use DDI+DDD+número.');
+
+            await responder('⏳ Gerando código de pareamento para ' + numLimpo + '...');
 
             try {
-                const codigo = await sock.requestPairingCode(numLimpo);
+                const { criarInstancia } = require('./instancias');
+                const res = await criarInstancia(numLimpo);
+
+                if (res.erro) return responder('❌ ' + res.erro);
+
                 aluguel.ativarAluguel(numLimpo);
-                await responder(aluguel.mensagemDesbloq(numLimpo, codigo));
-                console.log('[desbloq] ativado para', numLimpo, 'código:', codigo);
+                await responder(aluguel.mensagemDesbloq(numLimpo, res.codigo));
+                console.log('[desbloq] código gerado para', numLimpo, ':', res.codigo);
             } catch (e) {
                 console.log('[desbloq] erro:', e.message);
-                await responder('❌ Não consegui gerar o código de pareamento. Verifica se o número tá certo e tenta de novo.');
+                await responder('❌ Não consegui gerar o código. Tenta de novo em instantes.');
             }
             break;
         }

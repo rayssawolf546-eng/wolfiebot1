@@ -132,6 +132,9 @@ async function executarPlay(sock, from, msg, texto, responder) {
             return;
         }
 
+        // 🔑 Título que vai como caption do áudio
+        const titulo = video.title || 'Música';
+
         const cookiesArg = fs.existsSync(COOKIES_PATH) ? `--cookies "${COOKIES_PATH}"` : '';
         const cmd = `${YTDLP_BIN} ${cookiesArg} --ffmpeg-location /usr/bin/ffmpeg --no-playlist --socket-timeout 30 -x --audio-format mp3 --audio-quality 5 -o "${baseArq}.%(ext)s" "${video.url}"`;
 
@@ -149,7 +152,8 @@ async function executarPlay(sock, from, msg, texto, responder) {
                 await sock.sendMessage(from, {
                     audio: fs.readFileSync(arqFinal),
                     mimetype: 'audio/mpeg',
-                    ptt: false
+                    ptt: false,
+                    caption: '🎵 ' + titulo   // 🔑 título como legenda do áudio
                 }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
             } catch (e) {
                 console.log('[play] upload como áudio falhou:', e.message);
@@ -157,7 +161,8 @@ async function executarPlay(sock, from, msg, texto, responder) {
                     await sock.sendMessage(from, {
                         document: fs.readFileSync(arqFinal),
                         mimetype: 'audio/mpeg',
-                        fileName: path.basename(arqFinal)
+                        fileName: titulo.replace(/[^\w\s-]/g, '').slice(0, 60) + '.mp3',  // 🔑 nome do arquivo com o título
+                        caption: '🎵 ' + titulo
                     }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
                 } catch (e2) {
                     console.log('[play] fallback documento falhou:', e2.message);
@@ -175,7 +180,6 @@ async function executarPlay(sock, from, msg, texto, responder) {
         }
     }
 }
-
 
 // ========== Detecção confiável de áudio ==========
 async function temAudioNoVideo(inputPath) {
@@ -451,12 +455,78 @@ async function criarStickerTexto(textoOriginal) {
         return { erro: 'Falha ao criar figurinha de texto.' };
     }
 }
+// ========== /yt — baixa e envia VÍDEO (com som) ==========
 
+async function executarYt(sock, from, msg, texto, responder) {
+    if (!texto) return responder('❌ Digite o nome ou link do vídeo! Ex: */yt Linkin Park Numb*');
+
+    let url = texto;
+    let titulo = texto;
+    const ehLink = /(https?:\/\/)/.test(texto);
+
+    if (!ehLink) {
+        await responder('🔎 Procurando vídeo...');
+        try {
+            const busca = await yts(texto);
+            const video = busca.videos?.[0];
+            if (!video) return responder('❌ Vídeo não encontrado.');
+            url = video.url;
+            titulo = video.title || texto;
+        } catch (e) {
+            console.log('[yt] busca falhou:', e.message);
+            return responder('❌ Erro ao procurar vídeo.');
+        }
+    }
+
+    await responder('🎬 *' + titulo + '*\n⏳ Baixando vídeo, aguarde...');
+
+    const arqSaida = path.join(__dirname, 'yt_' + Date.now() + '.mp4');
+    const cookiesArg = fs.existsSync(COOKIES_PATH) ? `--cookies "${COOKIES_PATH}"` : '';
+    const ffmpegArg = fs.existsSync(path.join(__dirname, 'ffmpeg.exe'))
+        ? `--ffmpeg-location "${__dirname}"`
+        : '--ffmpeg-location /usr/bin/ffmpeg';
+
+    const cmd = `${YTDLP_BIN} ${cookiesArg} ${ffmpegArg} --no-playlist --socket-timeout 30 ` +
+        `-f "bestvideo[ext=mp4][height<=720]+bestaudio[ext=m4a]/best[ext=mp4][height<=720]/best" ` +
+        `--merge-output-format mp4 --max-filesize 60M -o "${arqSaida}" "${url}"`;
+
+    exec(cmd, { timeout: 170000 }, async (err, stdout, stderr) => {
+        if (err || !fs.existsSync(arqSaida) || fs.statSync(arqSaida).size < 1024) {
+            console.log('[yt] yt-dlp erro:', stderr || err?.message);
+            if (fs.existsSync(arqSaida)) { try { fs.unlinkSync(arqSaida); } catch {} }
+            return responder('❌ Não consegui baixar esse vídeo. Tenta outro nome ou link (ou o vídeo é grande demais).');
+        }
+
+        try {
+            const tamanho = fs.statSync(arqSaida).size;
+            if (tamanho > 64 * 1024 * 1024) {
+                await sock.sendMessage(from, {
+                    document: fs.readFileSync(arqSaida),
+                    mimetype: 'video/mp4',
+                    fileName: titulo.replace(/[^\w\s-]/g, '').slice(0, 60) + '.mp4',
+                    caption: '🎬 ' + titulo
+                }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
+            } else {
+                await sock.sendMessage(from, {
+                    video: fs.readFileSync(arqSaida),
+                    mimetype: 'video/mp4',
+                    caption: '🎬 ' + titulo
+                }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
+            }
+        } catch (e) {
+            console.log('[yt] upload falhou:', e.message);
+            await responder('❌ Falha ao enviar o vídeo (talvez seja grande demais pro WhatsApp).');
+        } finally {
+            if (fs.existsSync(arqSaida)) { try { fs.unlinkSync(arqSaida); } catch {} }
+        }
+    });
+}
 // ========== Exportações ==========
 
 module.exports = {
     baixarVideoDoLink,
     executarPlay,
+    executarYt,
     processarVideoParaFigurinha,
     criarStickerTexto,
     executarSticker

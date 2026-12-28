@@ -17,6 +17,7 @@ const comandos = require('./comandos');
 const { temJogoAtivo, temAkinatorAtivo } = require('./jogos');
 const { verificarAniversarios } = require('./extras');
 const extras = require('./extras');
+const aluguel = require('./aluguel');
 
 console.log('[index] comandos exporta:', Object.keys(comandos));
 
@@ -102,7 +103,7 @@ async function iniciarWolfieBot() {
         console.log('[agendamentos] erro ao recriar:', e.message);
     }
 
-    sock.ev.on('connection.update', (update) => {
+      sock.ev.on('connection.update', (update) => {
         const { connection, lastDisconnect } = update;
         if (connection === 'close') {
             const statusCode = lastDisconnect?.error?.output?.statusCode;
@@ -115,6 +116,23 @@ async function iniciarWolfieBot() {
             console.log('🐺 Wolfie Bot v4 (Por Chat) Online!');
             setInterval(() => verificarAniversarios(sock), 60 * 60 * 1000);
             setTimeout(() => verificarAniversarios(sock), 10000);
+
+            // 🔑 Verifica aluguéis expirados a cada 6 horas
+            setInterval(() => {
+                try {
+                    const expirados = aluguel.verificarExpirados();
+                    if (expirados.length > 0) {
+                        console.log('[aluguel] expirados:', expirados.join(', '));
+                        try {
+                            sock.sendMessage(aluguel.DONO + '@s.whatsapp.net', {
+                                text: '⚠️ *ALUGUÉIS EXPIRADOS:*\n' + expirados.map(n => '• ' + n).join('\n')
+                            });
+                        } catch {}
+                    }
+                } catch (e) {
+                    console.log('[aluguel] erro na verificação:', e.message);
+                }
+            }, 6 * 60 * 60 * 1000);
         }
     });
 

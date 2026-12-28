@@ -135,7 +135,11 @@ async function iniciarWolfieBot() {
             }, 6 * 60 * 60 * 1000);
         }
     });
-
+// 🔑 Reconecta instâncias salvas ao iniciar
+try {
+    const { listarInstancias } = require('./instancias');
+    // (aqui você precisaria de uma função pra reconectar todas as sessões salvas)
+} catch {}
     sock.ev.on('group-participants.update', async (evento) => {
         try {
             const cfg = getChatConfig(evento.id);

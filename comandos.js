@@ -289,6 +289,15 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
             return;
         }
     }
+
+    // 🔑 Verifica se o sender está desligado neste chat
+    if (cfg.desligados && cfg.desligados.length > 0) {
+        const senderNum = normalizarId(sender);
+        if (cfg.desligados.includes(senderNum)) {
+            if (process.env.DEBUG) console.log('[bot] desligado para:', senderNum);
+            return;
+        }
+    }
     // 🔑 Salva nome e grupo do usuário na economia (leaderboard usa isso)
     if (sender) {
         try {
@@ -399,13 +408,38 @@ if (cfg.bot && cfg.wolfieIA && body.trim().length > 0 && !ehEco(body.trim()) && 
     const comando = args.shift().toLowerCase();
     const texto = args.join(' ').toLowerCase();
 
+      // 🔑 /bot on | /bot off (com ou sem @pessoa)
     if (comando === 'botoff' || (comando === 'bot' && texto === 'off')) {
+        const alvo = msg.message.extendedTextMessage?.contextInfo?.mentionedJid?.[0]
+            || msg.message.extendedTextMessage?.contextInfo?.participant;
+        if (alvo) {
+            // Desliga o bot só pra essa pessoa
+            const alvoNum = normalizarId(alvo);
+            if (!cfg.desligados) cfg.desligados = [];
+            if (!cfg.desligados.includes(alvoNum)) {
+                cfg.desligados.push(alvoNum);
+                salvarBanco();
+            }
+            return responder('💤 @' + alvoNum + ' foi *DESLIGADO(A)* do Wolfie Bot neste chat!', [alvo]);
+        }
+        // Desliga pra todo o chat
         cfg.bot = false;
         cfg.wolfieIA = false;
         salvarBanco();
         return responder('💤 *Wolfie Bot DESLIGADO neste chat!* Use */boton* para reativar aqui.');
     }
     if (comando === 'boton' || (comando === 'bot' && texto === 'on')) {
+        const alvo = msg.message.extendedTextMessage?.contextInfo?.mentionedJid?.[0]
+            || msg.message.extendedTextMessage?.contextInfo?.participant;
+        if (alvo) {
+            // Liga o bot só pra essa pessoa
+            const alvoNum = normalizarId(alvo);
+            if (!cfg.desligados) cfg.desligados = [];
+            cfg.desligados = cfg.desligados.filter(n => n !== alvoNum);
+            salvarBanco();
+            return responder('⚡ @' + alvoNum + ' foi *RELIGADO(A)* ao Wolfie Bot neste chat!', [alvo]);
+        }
+        // Liga pra todo o chat
         cfg.bot = true;
         salvarBanco();
         return responder('⚡ *Wolfie Bot LIGADO neste chat!*');
@@ -1929,7 +1963,41 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
             await responder('💑 *CASAIS DO GRUPO*\n\n' + linhas.join('\n'), mencoes);
             break;
         }
-
+        case 'bots': {
+            if (!isGroup) return responder('❌ Só em grupos.');
+            try {
+                const meta = await sock.groupMetadata(from);
+                const membros = meta.participants || [];
+                const comBot = [];
+                for (const p of membros) {
+                    const num = normalizarId(p.id);
+                    const jid = normalizarId(p.jid);
+                    const lid = normalizarId(p.lid);
+                    const numeros = [num, jid, lid].filter(Boolean);
+                    const temAluguel = numeros.some(n => aluguel.estaAtivo(n)) || numeros.includes(aluguel.DONO);
+                    if (temAluguel) {
+                        comBot.push({
+                            jid: p.id,
+                            nome: p.name || p.notify || ('@' + num)
+                        });
+                    }
+                }
+                if (comBot.length === 0) {
+                    return responder('🤖 Nenhum membro deste grupo tem o Wolfie Bot ativo.');
+                }
+                const linhas = comBot.map((m, i) => (i + 1) + '. ' + m.nome + ' — @' + normalizarId(m.jid));
+                await responder(
+                    '🤖 *MEMBROS COM WOLFIE BOT ATIVO* 🤖\n\n' +
+                    linhas.join('\n') + '\n\n' +
+                    '📊 *Total:* ' + comBot.length + ' pessoa(s)',
+                    comBot.map(m => m.jid)
+                );
+            } catch (e) {
+                console.log('[bots] erro:', e.message);
+                await responder('❌ Não consegui buscar os membros do grupo.');
+            }
+            break;
+        }
         case 'cc': {
             const ehDono = await verificarSeEhAdm(sock, from, sender, msg, MEU_NUMERO);
             if (!ehDono) return responder('❌ Só o dono pode usar esse comando.');

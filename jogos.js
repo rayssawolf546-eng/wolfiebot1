@@ -321,66 +321,78 @@ async function verificarJogosChat(sock, msg, body, from, sender, PREFIXO) {
         return true;
     }
 
-    // ===== FORCA (CORRIGIDO: só letra sozinha OU chute com tamanho exato) =====
-    const respForca = textoLimpo.replace(/[^a-zA-ZçÇáéíóúâêôãõÁÉÍÓÚÂÊÔÃÕ]/g, '').toLowerCase();
+    // ===== FORCA (CORRIGIDO) =====
     if (partidasForca.has(from)) {
         const jogo = partidasForca.get(from);
-        const palpite = normalizar(respForca).replace(/[^a-z]/g, '');
         const dicaFormatada = jogo.emojiDica + ' *Dica:* ' + jogo.dica;
 
-        // 🔑 Só aceita: 1 letra sozinha OU palavra inteira (mesmo tamanho da palavra)
-        const isLetraSozinha = palpite.length === 1;
-        const isChutePalavra = palpite.length > 1 && palpite.length === jogo.palavra.length;
+        // Normaliza só letras (sem espaços/pontuação)
+        const palpite = normalizar(textoLimpo).replace(/[^a-z]/g, '');
 
-        if (isLetraSozinha || isChutePalavra) {
-            if (palpite.length > 1) {
-                // Chute da palavra inteira
-                if (palpite === jogo.palavra) {
-                    partidasForca.delete(from);
-                    require('./extras').adicionarPontosJogos(sender, 15);
-                    await responder('🏆 *INCRÍVEL!* @' + sender.split('@').shift() + ' acertou a palavra inteira: *' + jogo.exibicao + '*!', [sender]);
-                } else {
-                    jogo.erros += 1;
-                    if (jogo.erros >= 6) {
-                        partidasForca.delete(from);
-                        await responder('💀 *ENFORCADO! FIM DE JOGO!*\n\n' + desenharForca(6) + '\n\n' + dicaFormatada + '\n🔑 *A palavra era:* *' + jogo.exibicao + '*');
-                    } else {
-                        await responder('❌ Palavra errada! (' + jogo.erros + '/6 erros)\n' + dicaFormatada + '\n\n' + desenharForca(jogo.erros) + '\n\n📝 Palavra: ' + jogo.oculta.join(' ') + '');
-                    }
-                }
+        // 🔑 Regras rígidas:
+        // - 1 letra sozinha → tenta letra
+        // - palavra inteira (mesmo tamanho, sem espaços) → tenta palavra
+        // - qualquer outra coisa → ignora (não conta erro, não retorna true)
+        const isLetra = palpite.length === 1;
+        const isPalavra = palpite.length === jogo.palavra.length && palpite.length > 1;
+
+        if (!isLetra && !isPalavra) {
+            // Não é jogada válida — ignora silenciosamente
+            return false;
+        }
+
+        // ---- CHUTE DE PALAVRA INTEIRA ----
+        if (isPalavra) {
+            if (palpite === jogo.palavra) {
+                partidasForca.delete(from);
+                require('./extras').adicionarPontosJogos(sender, 15);
+                await responder('🏆 *INCRÍVEL!* @' + sender.split('@').shift() + ' acertou a palavra: *' + jogo.exibicao + '*!', [sender]);
                 return true;
             }
-
-            // Letra sozinha
-            if (jogo.tentativas.includes(palpite)) {
-                await responder('⚠️ A letra ' + palpite.toUpperCase() + ' já foi usada!');
-                return true;
-            }
-            jogo.tentativas.push(palpite);
-            if (jogo.palavra.includes(palpite)) {
-                for (let i = 0; i < jogo.palavra.length; i++) {
-                    if (jogo.palavra[i] === palpite) jogo.oculta[i] = jogo.exibicao[i];
-                }
-                if (!jogo.oculta.includes('_')) {
-                    partidasForca.delete(from);
-                    require('./extras').adicionarPontosJogos(sender, 15);
-                    await responder('🎉 VITÓRIA NA FORCA! @' + sender.split('@').shift() + ' completou: ' + jogo.exibicao + '!', [sender]);
-                } else {
-                    await responder('✅ Boa! Tem a letra ' + palpite.toUpperCase() + '!\n' + dicaFormatada + '\n\n' + desenharForca(jogo.erros) + '\n\n📝 Palavra: ' + jogo.oculta.join(' ') + '\n🔤 Usadas: ' + jogo.tentativas.join(', ').toUpperCase());
-                }
+            // Errou a palavra inteira
+            jogo.erros += 1;
+            if (jogo.erros >= 6) {
+                partidasForca.delete(from);
+                await responder('💀 *ENFORCADO! FIM DE JOGO!*\n\n' + desenharForca(6) + '\n\n' + dicaFormatada + '\n🔑 *A palavra era:* *' + jogo.exibicao + '*');
             } else {
-                jogo.erros += 1;
-                if (jogo.erros >= 6) {
-                    partidasForca.delete(from);
-                    await responder('💀 ENFORCADO! FIM DE JOGO!\n\n' + desenharForca(6) + '\n\n' + dicaFormatada + '\n🔑 A palavra era: ' + jogo.exibicao + '');
-                } else {
-                    await responder('❌ Não tem a letra ' + palpite.toUpperCase() + '! (' + jogo.erros + '/6 erros)\n' + dicaFormatada + '\n\n' + desenharForca(jogo.erros) + '\n\n📝 Palavra: ' + jogo.oculta.join(' ') + '\n🔤 Usadas: ' + jogo.tentativas.join(', ').toUpperCase());
-                }
+                await responder('❌ Palavra errada! (' + jogo.erros + '/6 erros)\n' + dicaFormatada + '\n\n' + desenharForca(jogo.erros) + '\n\n📝 Palavra: ' + jogo.oculta.join(' '));
             }
             return true;
         }
-        // Se não for letra sozinha nem chute válido, ignora (não retorna true)
-        return false;
+
+        // ---- LETRA SOZINHA ----
+        if (jogo.tentativas.includes(palpite)) {
+            await responder('⚠️ A letra *' + palpite.toUpperCase() + '* já foi usada!');
+            return true;
+        }
+
+        jogo.tentativas.push(palpite);
+
+        if (jogo.palavra.includes(palpite)) {
+            // Acertou a letra — revela todas as ocorrências
+            for (let i = 0; i < jogo.palavra.length; i++) {
+                if (jogo.palavra[i] === palpite) jogo.oculta[i] = jogo.exibicao[i];
+            }
+            // Verifica vitória
+            if (!jogo.oculta.includes('_')) {
+                partidasForca.delete(from);
+                require('./extras').adicionarPontosJogos(sender, 15);
+                await responder('🎉 *VITÓRIA NA FORCA!* @' + sender.split('@').shift() + ' completou: *' + jogo.exibicao + '*!', [sender]);
+                return true;
+            }
+            await responder('✅ Boa! Tem a letra *' + palpite.toUpperCase() + '*!\n' + dicaFormatada + '\n\n' + desenharForca(jogo.erros) + '\n\n📝 Palavra: ' + jogo.oculta.join(' ') + '\n🔤 Usadas: ' + jogo.tentativas.join(', ').toUpperCase());
+            return true;
+        }
+
+        // Errou a letra
+        jogo.erros += 1;
+        if (jogo.erros >= 6) {
+            partidasForca.delete(from);
+            await responder('💀 *ENFORCADO! FIM DE JOGO!*\n\n' + desenharForca(6) + '\n\n' + dicaFormatada + '\n🔑 *A palavra era:* *' + jogo.exibicao + '*');
+        } else {
+            await responder('❌ Não tem a letra *' + palpite.toUpperCase() + '*! (' + jogo.erros + '/6 erros)\n' + dicaFormatada + '\n\n' + desenharForca(jogo.erros) + '\n\n📝 Palavra: ' + jogo.oculta.join(' ') + '\n🔤 Usadas: ' + jogo.tentativas.join(', ').toUpperCase());
+        }
+        return true;
     }
 
     // ===== STOP =====

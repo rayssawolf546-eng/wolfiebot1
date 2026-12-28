@@ -135,11 +135,25 @@ async function iniciarWolfieBot() {
             }, 6 * 60 * 60 * 1000);
         }
     });
-// 🔑 Reconecta instâncias salvas ao iniciar
-try {
-    const { listarInstancias } = require('./instancias');
-    // (aqui você precisaria de uma função pra reconectar todas as sessões salvas)
-} catch {}
+} else if (connection === 'open') {
+    pediuCodigo = false;
+    console.log('🐺 Wolfie Bot v4 (Por Chat) Online!');
+    setInterval(() => verificarAniversarios(sock), 60 * 60 * 1000);
+    setTimeout(() => verificarAniversarios(sock), 10000);
+
+    // 🔑 Reconecta todas as instâncias salvas
+    try {
+        const { reconectarTodas } = require('./instancias');
+        reconectarTodas().catch(e => console.log('[instancias] erro:', e.message));
+    } catch (e) {
+        console.log('[instancias] módulo não encontrado:', e.message);
+    }
+
+    // 🔑 Verifica aluguéis expirados a cada 6 horas
+    setInterval(() => {
+        // ... código do aluguel que você já tem ...
+    }, 6 * 60 * 60 * 1000);
+}
     sock.ev.on('group-participants.update', async (evento) => {
         try {
             const cfg = getChatConfig(evento.id);

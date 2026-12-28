@@ -39,7 +39,7 @@
     "cheerio-select": "^2.1.0",
     "combined-stream": "^1.0.8",
     "concat-map": "^0.0.1",
-    "content-type": "^2.1.0",
+    "content-type": "^1.0.8",
     "css-select": "^5.2.2",
     "css-what": "^6.2.2",
     "curve25519-js": "^0.0.4",
@@ -143,6 +143,9 @@
     "win-guid": "^0.2.1",
     "ws": "^8.23.2",
     "yt-search": "^2.13.1"
+  },
+  "overrides": {
+    "lru-cache": "11.2.7"
   },
   "scripts": {
     "start": "node index.js"

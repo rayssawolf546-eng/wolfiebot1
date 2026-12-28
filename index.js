@@ -29,7 +29,7 @@ const historicoChavesChat = new Map();
 const UPLOAD_TIMEOUT = 120000;
 let pediuCodigo = false;
 
-// Servidor HTTP fictício para o Render detectar porta
+// Servidor HTTP fictício para o Render/Railway detectar porta
 const PORT = 8080;
 http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/plain' });
@@ -59,7 +59,7 @@ async function iniciarWolfieBot() {
     if (!sock.authState.creds.registered && !pediuCodigo) {
         pediuCodigo = true;
         if (!NUMERO_BOT) {
-            console.log('❌ NUMERO_BOT não configurado nas variáveis de ambiente do Render');
+            console.log('❌ NUMERO_BOT não configurado nas variáveis de ambiente');
             process.exit(1);
         }
         setTimeout(async () => {
@@ -103,6 +103,15 @@ async function iniciarWolfieBot() {
         console.log('[agendamentos] erro ao recriar:', e.message);
     }
 
+    sock.ev.on('connection.update', (update) => {
+        const { connection, lastDisconnect } = update;
+
+        if (connection === 'close') {
+            const statusCode = lastDisconnect?.error?.output?.statusCode;
+            const deveReconectar = statusCode !== DisconnectReason.loggedOut;
+            console.log('Conexão fechada. statusCode=' + statusCode + ' reconectar=' + deveReconectar);
+            if (deveReconectar) setTimeout(() => iniciarWolfieBot(), 2000);
+            else console.log('Sessão encerrada (loggedOut). Apague ./cookies/sessao_wolfie e pareie novamente.');
         } else if (connection === 'open') {
             pediuCodigo = false;
             console.log('🐺 Wolfie Bot v4 (Por Chat) Online!');
@@ -135,25 +144,7 @@ async function iniciarWolfieBot() {
             }, 6 * 60 * 60 * 1000);
         }
     });
-} else if (connection === 'open') {
-    pediuCodigo = false;
-    console.log('🐺 Wolfie Bot v4 (Por Chat) Online!');
-    setInterval(() => verificarAniversarios(sock), 60 * 60 * 1000);
-    setTimeout(() => verificarAniversarios(sock), 10000);
 
-    // 🔑 Reconecta todas as instâncias salvas
-    try {
-        const { reconectarTodas } = require('./instancias');
-        reconectarTodas().catch(e => console.log('[instancias] erro:', e.message));
-    } catch (e) {
-        console.log('[instancias] módulo não encontrado:', e.message);
-    }
-
-    // 🔑 Verifica aluguéis expirados a cada 6 horas
-    setInterval(() => {
-        // ... código do aluguel que você já tem ...
-    }, 6 * 60 * 60 * 1000);
-}
     sock.ev.on('group-participants.update', async (evento) => {
         try {
             const cfg = getChatConfig(evento.id);

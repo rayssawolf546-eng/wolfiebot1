@@ -8,12 +8,14 @@ const { exec } = require('child_process');
 const { downloadMediaMessage } = require('@noxstraa/baileys');
 const { getChatConfig, salvarBanco } = require('./config');
 const { iniciarQuiz, iniciarForca, iniciarStop, verificarJogosChat, pararJogosModulo } = require('./jogos');
-const { executarPlay, executarSticker } = require('./funcoes_midia');
+const { executarPlay, executarSticker, executarYt } = require('./funcoes_midia');
 const { responderComoWolfie } = require('./wolfie_ia');
 const { tratarAdulto, processarAdulto } = require('./adulto');
 const { iniciarAkinator, responderAkinator, pararAkinator } = require('./akinator');
 const extras = require('./extras');
 const eco = require('./economia');
+const aluguel = require('./aluguel');
+const { executarYt } = require('./funcoes_midia');
 
 // 🔑 Helper para garantir que o módulo economia está carregado e com os métodos
 function getEco() {
@@ -276,6 +278,18 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
     const responder = (txt, mentions = []) => sock.sendMessage(from, { text: txt, mentions }, { quoted: msg });
     await registrarMapaLid(sock, sender, msg);
 
+    // 🔑 GATE DE ALUGUEL (bloqueia tudo)
+    const senderNum = aluguel.normalizarNum(sender);
+    const ehDono = senderNum === aluguel.DONO;
+    const comandoTexto = body.startsWith(PREFIXO) ? body.slice(PREFIXO.length).trim().split(/ +/)[0].toLowerCase() : '';
+    const ehConnect = comandoTexto === 'connect';
+
+    if (!ehDono && !ehConnect) {
+        if (!aluguel.estaAtivo(senderNum)) {
+            if (process.env.DEBUG) console.log('[aluguel] bloqueado:', senderNum);
+            return;
+        }
+    }
     // 🔑 Salva nome e grupo do usuário na economia (leaderboard usa isso)
     if (sender) {
         try {
@@ -575,6 +589,7 @@ if (cfg.bot && cfg.wolfieIA && body.trim().length > 0 && !ehEco(body.trim()) && 
                 ranks: { titulo: '🏆 𝐑𝐀𝐍𝐊𝐒 𝐍𝐎𝐑𝐌𝐀𝐈𝐒', texto: '/lindo | /gostoso | /gado\n/corno | /depressivo | /fiel | /traidor\n/broxa\n/rank jogos | /rank lindo\n/rank ativos ➔ Top 10 mais ativos do grupo\n/rank <tipo> ➔ Ranking daquele tipo' },
                 perfil: { titulo: '👤 𝐏𝐄𝐑𝐅𝐈𝐋 & 𝐂𝐀𝐒𝐀𝐌𝐄𝐍𝐓𝐎', texto: '/perfil ➔ Ver seu perfil\n/niver DD/MM ➔ Registrar aniversário\n/genero masculino|feminino ➔ Definir gênero\n/casar @pessoa | /acc | /rec\n/trair @pessoa ➔ Trai e divorcia na hora\n/divorcio ➔ Divorciar\n/casais ➔ Casais do grupo' },
                 economia: { titulo: '💰 𝐄𝐂𝐎𝐍𝐎𝐌𝐈𝐀', texto: '/buy [item] ➔ Comprar item\n/work ➔ Trabalhar (10m cooldown)\n/slut ➔ Ganhar dinheiro fácil (8m cooldown)\n/crime ➔ Cometer crime (15m cooldown)\n/rob @pessoa ➔ Roubar alguém (20m cooldown)\n/cockfight [aposta] ➔ Briga de galo (5m cooldown)\n/hr [aposta] ➔ Corrida de cavalo (5m cooldown)\n/balance | /deposit | /withdraw\n/give @pessoa <valor> ➔ Dar dinheiro\n/ga [valor] ➔ Boa ação (com consequências)\n/ba ➔ Bad action (chance de ser preso)\n/pagar @pessoa ➔ Paga a fiança de alguém preso\n/leaderboard ➔ Top 10 mais ricos\n/sp <item> <preço> ➔ Mudar preço (ADM)' },
+aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver como alugar o bot\n/desbloq <número> ➔ (só dono) Gera código de pareamento' },
                 admin: { titulo: '🛡️ 𝐀𝐃𝐌𝐈𝐍𝐈𝐒𝐓𝐑𝐀ÇÃ𝐎', texto: '/add [número]\n/ban @pessoa | /bl @pessoa | /unbl [num]\n/mute @pessoa | /desmutar @pessoa\n/apagar [qtd] (responda alguém)\n/clean ➔ Limpa o chat (só pra você)\n/admins | /adm | /promover | /rebaixar\n/abrir | /fechar\n/autofechar HH:MM | /autofechar off\n/autoabrir HH:MM | /autoabrir off\n/agendar HH:MM [mensagem] | /agendar off' }
             };
 
@@ -597,7 +612,8 @@ if (cfg.bot && cfg.wolfieIA && body.trim().length > 0 && !ehEco(body.trim()) && 
                     '┗━━━━━━━━━━━━━━━━━━━━━━━┛\n\n' +
                     todasSecoes + '\n\n' +
                     '💡 Use */menu <seção>* para ver só uma parte:\n' +
-                    'info, ia, adulto, config, midia, jogos, interacoes, ranks, perfil, economia, admin';
+                    'info, ia, adulto, config, midia, jogos, interacoes, ranks, perfil, economia, admin, aluguel';
+
             }
 
             const gifMenu = path.join(__dirname, 'midia', 'menu.mp4');
@@ -1364,6 +1380,38 @@ if (cfg.bot && cfg.wolfieIA && body.trim().length > 0 && !ehEco(body.trim()) && 
                 for (const f of tempFiles) {
                     if (fs.existsSync(f)) { try { fs.unlinkSync(f); } catch {} }
                 }
+            }
+            break;
+        }
+        case 'yt': {
+            await executarYt(sock, from, msg, args.join(' '), responder);
+            break;
+        }
+
+        case 'connect': {
+            await responder(aluguel.mensagemConnect(), [aluguel.DONO + '@s.whatsapp.net']);
+            break;
+        }
+
+        case 'desbloq': {
+            // 🔑 Só o dono pode usar
+            if (aluguel.normalizarNum(sender) !== aluguel.DONO) {
+                return responder('❌ Só o dono pode usar esse comando.');
+            }
+            const numero = args[0];
+            if (!numero) return responder('❌ Use: */desbloq <número>*\nEx: /desbloq 5517991234567');
+            const numLimpo = aluguel.normalizarNum(numero);
+            if (numLimpo.length < 12) return responder('❌ Número inválido. Use DDI+DDD+número. Ex: 5517991234567');
+
+            try {
+                // 🔑 Gera o código de pareamento pro número do cliente
+                const codigo = await sock.requestPairingCode(numLimpo);
+                aluguel.ativarAluguel(numLimpo);
+                await responder(aluguel.mensagemDesbloq(numLimpo, codigo));
+                console.log('[desbloq] ativado para', numLimpo, 'código:', codigo);
+            } catch (e) {
+                console.log('[desbloq] erro:', e.message);
+                await responder('❌ Não consegui gerar o código de pareamento. Verifica se o número tá certo e tenta de novo.');
             }
             break;
         }

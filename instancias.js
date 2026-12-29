@@ -5,10 +5,9 @@ const pino = require('pino');
 const path = require('path');
 const fs = require('fs');
 
-const instancias = new Map(); // numero -> sock
+const instancias = new Map();
 const PASTA_COOKIES = path.join(__dirname, 'cookies');
 
-// 🔑 Cria um socket para um número (novo ou existente)
 async function criarSocket(numero) {
     const numLimpo = String(numero).replace(/[^0-9]/g, '');
     const pastaSessao = path.join(PASTA_COOKIES, 'sessao_' + numLimpo);
@@ -21,12 +20,11 @@ async function criarSocket(numero) {
         auth: state,
         logger: pino({ level: 'silent' }),
         printQRInTerminal: false,
-        autoConnect: false // 🔑 necessário pro pairing code e reconexão automática[citation:3][citation:5]
+        autoConnect: false
     });
 
     sock.ev.on('creds.update', saveCreds);
 
-    // 🔑 Reconexão automática por status code
     sock.ev.on('connection.update', ({ connection, lastDisconnect }) => {
         if (connection === 'close') {
             const statusCode = lastDisconnect?.error?.output?.statusCode;
@@ -34,7 +32,6 @@ async function criarSocket(numero) {
             if (statusCode === DisconnectReason.loggedOut) {
                 console.log('[instancia] loggedOut:', numLimpo, '— removendo sessão');
                 instancias.delete(numLimpo);
-                // Apaga a pasta pra não tentar reconectar com sessão inválida
                 try { fs.rmSync(pastaSessao, { recursive: true, force: true }); } catch {}
                 return;
             }
@@ -51,7 +48,6 @@ async function criarSocket(numero) {
                 return;
             }
 
-            // 🔑 Outros códigos: reconecta com backoff
             console.log('[instancia] reconectando:', numLimpo, 'status:', statusCode);
             setTimeout(() => {
                 if (!instancias.has(numLimpo)) {
@@ -64,11 +60,10 @@ async function criarSocket(numero) {
         }
     });
 
-    await sock.connect();
+    if (typeof sock.connect === 'function') await sock.connect();
     return sock;
 }
 
-// 🔑 Cria instância NOVA (usado pelo /desbloq) — gera pairing code
 async function criarInstancia(numero) {
     const numLimpo = String(numero).replace(/[^0-9]/g, '');
     if (instancias.has(numLimpo)) {
@@ -88,9 +83,8 @@ async function criarInstancia(numero) {
 
     sock.ev.on('creds.update', saveCreds);
 
-    // 🔑 Espera o primeiro qr update pra pedir o código[citation:5][citation:10]
     let requested = false;
-    const codigo = await new Promise((resolve, reject) => {
+    const codigo = await new Promise(async (resolve, reject) => {
         const timeout = setTimeout(() => reject(new Error('timeout ao gerar código')), 30000);
 
         sock.ev.on('connection.update', async ({ qr, connection }) => {
@@ -112,10 +106,14 @@ async function criarInstancia(numero) {
             }
         });
 
-        await sock.connect();
+        try {
+            if (typeof sock.connect === 'function') await sock.connect();
+        } catch (err) {
+            clearTimeout(timeout);
+            reject(err);
+        }
     });
 
-    // 🔑 Registra os listeners de reconexão depois que pareou
     sock.ev.on('connection.update', ({ connection, lastDisconnect }) => {
         if (connection === 'close') {
             const statusCode = lastDisconnect?.error?.output?.statusCode;
@@ -141,14 +139,12 @@ async function criarInstancia(numero) {
     return { ok: true, codigo, sock };
 }
 
-// 🔑 Reconecta TODAS as sessões salvas ao iniciar o bot
 async function reconectarTodas() {
     if (!fs.existsSync(PASTA_COOKIES)) return;
 
     const pastas = fs.readdirSync(PASTA_COOKIES).filter(f => f.startsWith('sessao_'));
     console.log('[instancias] reconectando', pastas.length, 'sessões salvas...');
 
-    // 🔑 Reconecta em lotes pra não sobrecarregar[citation:2]
     const LOTE = 5;
     for (let i = 0; i < pastas.length; i += LOTE) {
         const lote = pastas.slice(i, i + LOTE);
@@ -157,7 +153,6 @@ async function reconectarTodas() {
             if (instancias.has(numLimpo)) return;
 
             const pastaSessao = path.join(PASTA_COOKIES, pasta);
-            // 🔑 Só reconecta se a sessão já foi pareada (creds.json existe)
             if (!fs.existsSync(path.join(pastaSessao, 'creds.json'))) return;
 
             try {
@@ -168,7 +163,6 @@ async function reconectarTodas() {
             }
         }));
 
-        // 🔑 Delay entre lotes pra evitar reconnect storm[citation:2]
         if (i + LOTE < pastas.length) {
             await new Promise(r => setTimeout(r, 2000));
         }

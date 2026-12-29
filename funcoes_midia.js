@@ -10,17 +10,17 @@ const { downloadMediaMessage } = require('@whiskeysockets/baileys');
 const sharp = require('sharp');
 
 const FFMPEG_BIN = fs.existsSync(path.join(__dirname, 'ffmpeg.exe'))
-    ? `"${path.join(__dirname, 'ffmpeg.exe')}"`
+    ? '"' + path.join(__dirname, 'ffmpeg.exe') + '"'
     : 'ffmpeg';
 
 const FFPROBE_BIN = fs.existsSync(path.join(__dirname, 'ffprobe.exe'))
-    ? `"${path.join(__dirname, 'ffprobe.exe')}"`
+    ? '"' + path.join(__dirname, 'ffprobe.exe') + '"'
     : 'ffprobe';
 
 const YTDLP_BIN = fs.existsSync(path.join(__dirname, 'yt-dlp'))
-    ? `"${path.join(__dirname, 'yt-dlp')}"`
+    ? '"' + path.join(__dirname, 'yt-dlp') + '"'
     : (fs.existsSync(path.join(__dirname, 'yt-dlp.exe'))
-        ? `"${path.join(__dirname, 'yt-dlp.exe')}"`
+        ? '"' + path.join(__dirname, 'yt-dlp.exe') + '"'
         : 'yt-dlp');
 
 const COOKIES_PATH = path.join(__dirname, 'cookies.txt');
@@ -31,7 +31,6 @@ if (YT_COOKIES) {
 
 const UPLOAD_TIMEOUT = 120000;
 
-// ✅ exec assíncrono (evita bloquear o Event Loop)
 function execAsync(cmd, options = {}) {
     return new Promise((resolve, reject) => {
         exec(cmd, { timeout: 30000, ...options }, (err, stdout, stderr) => {
@@ -68,7 +67,6 @@ async function baixarVideoDoLink(texto, responder) {
     const url = matchLink[1];
     const videoBaixado = path.join(__dirname, 'vid_in_' + Date.now() + '.mp4');
 
-    // 1. rahad-all-downloader-v2
     const urlDireta = await resolverLinkComRahad(url);
     if (urlDireta) {
         try {
@@ -87,10 +85,9 @@ async function baixarVideoDoLink(texto, responder) {
         }
     }
 
-    // 2. Fallback yt-dlp
     console.log('[vid] fallback yt-dlp para:', url);
-    const cookiesArg = fs.existsSync(COOKIES_PATH) ? `--cookies "${COOKIES_PATH}"` : '';
-    const cmdDownload = `${YTDLP_BIN} ${cookiesArg} --ffmpeg-location "${__dirname}" -f "mp4/best" --max-filesize 25M -o "${videoBaixado}" "${url}"`;
+    const cookiesArg = fs.existsSync(COOKIES_PATH) ? '--cookies "' + COOKIES_PATH + '"' : '';
+    const cmdDownload = YTDLP_BIN + ' ' + cookiesArg + ' --ffmpeg-location "' + __dirname + '" -f "mp4/best" --max-filesize 25M -o "' + videoBaixado + '" "' + url + '"';
 
     try {
         await execAsync(cmdDownload, { timeout: 50000 });
@@ -128,10 +125,7 @@ async function executarPlay(sock, from, msg, texto, responder) {
         }
     }
 
-    // 🔑 Título que vai como caption do áudio
     const titulo = video.title || 'Música';
-
-    // 🔑 NOVO: manda título, artista e duração ANTES de baixar
     const artista = video.author?.name || '';
     const duracao = video.timestamp || '';
     try {
@@ -142,12 +136,12 @@ async function executarPlay(sock, from, msg, texto, responder) {
 
     const baseArq = path.join(__dirname, 'play_' + Date.now());
     const arqMp3 = baseArq + '.mp3';
-    const cookiesArg = fs.existsSync(COOKIES_PATH) ? `--cookies "${COOKIES_PATH}"` : '';
+    const cookiesArg = fs.existsSync(COOKIES_PATH) ? '--cookies "' + COOKIES_PATH + '"' : '';
     const ffmpegArg = fs.existsSync(path.join(__dirname, 'ffmpeg.exe'))
-        ? `--ffmpeg-location "${__dirname}"`
+        ? '--ffmpeg-location "' + __dirname + '"'
         : '--ffmpeg-location /usr/bin/ffmpeg';
 
-    const cmd = `${YTDLP_BIN} ${cookiesArg} ${ffmpegArg} --no-playlist --socket-timeout 30 -x --audio-format mp3 --audio-quality 5 -o "${baseArq}.%(ext)s" "${video.url}"`;
+    const cmd = YTDLP_BIN + ' ' + cookiesArg + ' ' + ffmpegArg + ' --no-playlist --socket-timeout 30 -x --audio-format mp3 --audio-quality 5 -o "' + baseArq + '.%(ext)s" "' + video.url + '"';
 
     try {
         await execAsync(cmd, { timeout: 120000 });
@@ -173,7 +167,7 @@ async function executarPlay(sock, from, msg, texto, responder) {
 async function temAudioNoVideo(inputPath) {
     try {
         const { stdout } = await execAsync(
-            `${FFPROBE_BIN} -v error -select_streams a -show_entries stream=index -of default=noprint_wrappers=1:nokey=1 "${inputPath}"`,
+            FFPROBE_BIN + ' -v error -select_streams a -show_entries stream=index -of default=noprint_wrappers=1:nokey=1 "' + inputPath + '"',
             { timeout: 15000 }
         );
         return stdout.toString().trim().length > 0;
@@ -187,7 +181,7 @@ async function temAudioNoVideo(inputPath) {
 async function getDuracaoTotal(inputPath) {
     try {
         const { stdout } = await execAsync(
-            `${FFPROBE_BIN} -v error -show_entries format=duration -of csv=p=0 "${inputPath}"`,
+            FFPROBE_BIN + ' -v error -show_entries format=duration -of csv=p=0 "' + inputPath + '"',
             { timeout: 15000 }
         );
         return parseFloat(stdout.toString().trim()) || 0;
@@ -222,7 +216,6 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
         const temAudio = await temAudioNoVideo(inputPath);
         const duracaoTotal = await getDuracaoTotal(inputPath);
 
-        // Calcula o ponto de corte
         let ss = 0;
         if (posicao === 'meio' && duracaoTotal > 0) {
             ss = Math.max(0, Math.floor(duracaoTotal / 2) - Math.floor(duracao / 2));
@@ -230,15 +223,13 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
             ss = Math.max(0, Math.floor(duracaoTotal - duracao));
         }
 
-        // Corta o vídeo
         videoCortado = path.join(__dirname, 'corte_' + Date.now() + '.mp4');
         await execAsync(
-            `${FFMPEG_BIN} -y -ss ${ss} -i "${inputPath}" -t ${duracao} -c copy "${videoCortado}"`,
+            FFMPEG_BIN + ' -y -ss ' + ss + ' -i "' + inputPath + '" -t ' + duracao + ' -c copy "' + videoCortado + '"',
             { timeout: 30000 }
         );
 
         if (temAudio) {
-            // COM som → wa-sound-sticker
             await responder('🎬🔊 Criando figurinha com som...');
             try {
                 const { sendSoundSticker } = await import('wa-sound-sticker');
@@ -251,20 +242,18 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
                 });
             } catch (e) {
                 console.log('[sticker] sendSoundSticker falhou:', e.message);
-                // Fallback: tenta StickEngine
                 try {
-const result = await StickEngine.create(fs.readFileSync(videoCortado), {
-fit: 'contain',
-maxDuration: duracao
-});
-await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
-} catch (e2) {
+                    const result = await StickEngine.create(fs.readFileSync(videoCortado), {
+                        fit: 'contain',
+                        maxDuration: duracao
+                    });
+                    await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
+                } catch (e2) {
 console.log('[sticker] fallback falhou:', e2.message);
 await responder('❌ Falha ao criar figurinha com som.');
 }
 }
 } else {
-// SEM som → StickEngine
 await responder('🎬 Criando figurinha...');
 try {
 const result = await StickEngine.create(fs.readFileSync(videoCortado), {
@@ -296,7 +285,6 @@ async function executarSticker(sock, from, msg, inputPath, responder, posicao = 
 console.log('[sticker] posicao:', posicao, '| duracao:', duracao, 's');
 try {
 const ext = path.extname(inputPath).toLowerCase();
-// Imagem (jpg, jpeg, png) → StickEngine direto (sem ffmpeg)
 if (ext === '.jpg' || ext === '.jpeg' || ext === '.png') {
 await responder('🎨 Criando figurinha...');
 const imgBuffer = fs.readFileSync(inputPath);
@@ -307,7 +295,6 @@ cropBorders: false
 await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
 return;
 }
-// GIF
 if (ext === '.gif') {
 await responder('🎬 Criando figurinha...');
 const gifBuffer = fs.readFileSync(inputPath);
@@ -319,7 +306,6 @@ maxDuration: duracao
 await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
 return;
 }
-// Áudio (ogg, mp3, m4a) → wa-sound-sticker
 if (ext === '.ogg' || ext === '.mp3' || ext === '.m4a') {
 await responder('🎬🔊 Criando figurinha de áudio...');
 try {
@@ -337,7 +323,6 @@ await responder('❌ Falha ao criar figurinha de áudio.');
 }
 return;
 }
-// Vídeo (mp4, webm, etc.) → processarVideoParaFigurinha
 await processarVideoParaFigurinha(sock, from, msg, inputPath, responder, duracao, posicao);
 } catch (e) {
 console.log('[sticker] erro geral:', e.message);
@@ -363,15 +348,12 @@ const CORES_NOMEADAS = {
 function resolverCor(corTexto) {
 if (!corTexto) return '#000000';
 const cor = corTexto.trim().toLowerCase();
-// Se for hex (#rrggbb ou #rgb)
 if (/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(cor)) {
 return cor;
 }
-// Se for nome de cor
 if (CORES_NOMEADAS[cor]) {
 return CORES_NOMEADAS[cor];
 }
-// Tenta usar color-name-list se disponível (fallback)
 try {
 const mod = require('color-name-list');
 const colornames = mod.colorNameList || mod.default || mod;
@@ -382,14 +364,11 @@ c.name.toLowerCase().includes(cor)
 );
 if (encontrada) return encontrada.hex;
 }
-} catch (e) {
-// color-name-list não disponível, ignora
-}
-return '#000000'; // fallback
+} catch (e) {}
+return '#000000';
 }
 async function criarStickerTexto(textoOriginal) {
 try {
-// Parse: texto!cor!fonte
 const partes = textoOriginal.split('!');
 const texto = partes[0]?.trim();
 const corTexto = partes[1]?.trim() || 'preto';
@@ -399,20 +378,22 @@ return { erro: 'Texto vazio.' };
 }
 const corHex = resolverCor(corTexto);
 console.log('[ttp] texto:', texto, '| cor:', corHex, '| fonte:', fonte);
-// Gera imagem SVG com o texto
 const svgWidth = 512;
 const svgHeight = 512;
 const fontSize = 48;
 const linhas = texto.split('\n');
 const lineHeight = fontSize * 1.2;
 const startY = (svgHeight - (linhas.length * lineHeight)) / 2 + fontSize;
-// Escapa caracteres especiais do SVG
 const escapar = (s) => s.replace(/&/g, '&').replace(/</g, '<').replace(/>/g, '>');
 const linhasSvg = linhas.map((linha, i) =>
-<text x="50%" y="${startY + i * lineHeight}" text-anchor="middle" font-family="${escapar(fonte)}" font-size="${fontSize}" fill="${corHex}" font-weight="bold">${escapar(linha)}</text>
+'<text x="50%" y="' + (startY + i * lineHeight) + '" text-anchor="middle" ' +
+'font-family="' + escapar(fonte) + '" font-size="' + fontSize + '" ' +
+'fill="' + corHex + '" font-weight="bold">' + escapar(linha) + ''
 ).join('');
-const svg = <svg width="${svgWidth}" height="${svgHeight}" xmlns="http://w3.org"><rect width="100%" height="100%" fill="transparent"/>${linhasSvg}</svg>;
-// Converte SVG para WebP usando sharp
+const svg = '' +
+'' +
+linhasSvg +
+'';
 const buffer = await sharp(Buffer.from(svg))
 .webp({ quality: 90 })
 .toBuffer();
@@ -443,13 +424,13 @@ return responder('❌ Erro ao procurar vídeo.');
 }
 await responder('🎬 ' + titulo + '\n⏳ Baixando vídeo, aguarde...');
 const arqSaida = path.join(_dirname, 'yt' + Date.now() + '.mp4');
-const cookiesArg = fs.existsSync(COOKIES_PATH) ? --cookies "${COOKIES_PATH}" : '';
+const cookiesArg = fs.existsSync(COOKIES_PATH) ? '--cookies "' + COOKIES_PATH + '"' : '';
 const ffmpegArg = fs.existsSync(path.join(__dirname, 'ffmpeg.exe'))
-? --ffmpeg-location "${__dirname}"
+? '--ffmpeg-location "' + __dirname + '"'
 : '--ffmpeg-location /usr/bin/ffmpeg';
-const cmd = ${YTDLP_BIN} ${cookiesArg} ${ffmpegArg} --no-playlist --socket-timeout 30  +
--f "bestvideo[ext=mp4][height<=720]+bestaudio[ext=m4a]/best[ext=mp4][height<=720]/best"  +
---merge-output-format mp4 --max-filesize 60M -o "${arqSaida}" "${url}";
+const cmd = YTDLP_BIN + ' ' + cookiesArg + ' ' + ffmpegArg + ' --no-playlist --socket-timeout 30 ' +
+'-f "bestvideo[ext=mp4][height<=720]+bestaudio[ext=m4a]/best[ext=mp4][height<=720]/best" ' +
+'--merge-output-format mp4 --max-filesize 60M -o "' + arqSaida + '" "' + url + '"';
 exec(cmd, { timeout: 170000 }, async (err, stdout, stderr) => {
 if (err || !fs.existsSync(arqSaida) || fs.statSync(arqSaida).size < 1024) {
 console.log('[yt] yt-dlp erro:', stderr || err?.message);

@@ -1,4 +1,4 @@
-// ========== funcoes_midia.js (COMPLETO E CORRIGIDO) ==========
+// ========== funcoes_midia.js (COMPLETO E REVISADO) ==========
 
 const StickEngineMod = require('@boruto_vk7/stickengine');
 const StickEngine = StickEngineMod.default || StickEngineMod;
@@ -184,7 +184,6 @@ async function executarPlay(sock, from, msg, texto, responder) {
         console.log('[play] erro ao mandar título:', e.message);
     }
 
-    // 1. Tenta baixar pelas APIs gratuitas (evita bloqueio de IP 429/403 do YouTube)
     const audioBuffer = await baixarAudioPorApi(video.url);
     if (audioBuffer) {
         try {
@@ -200,7 +199,6 @@ async function executarPlay(sock, from, msg, texto, responder) {
         }
     }
 
-    // 2. Plano B: tenta via yt-dlp se todas as APIs caírem
     console.log('[play] APIs falharam, tentando fallback yt-dlp...');
     const baseArq = path.join(__dirname, 'play_' + Date.now());
     const arqMp3 = baseArq + '.mp3';
@@ -254,10 +252,11 @@ async function getDuracaoTotal(inputPath) {
         );
         return parseFloat(stdout.toString().trim()) || 0;
     } catch (e) {
-console.log('[sticker] ffprobe duração falhou:', e.message);
-return 0;
+        console.log('[sticker] ffprobe duração falhou:', e.message);
+        return 0;
+    }
 }
-}
+
 // ========== Processar vídeo para figurinha (com ou sem som) ==========
 async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder, duracao = 17, posicao = 'inicio') {
 let videoCortado = null;

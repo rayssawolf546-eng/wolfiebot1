@@ -1,4 +1,4 @@
-// ========== funcoes_midia.js (COMPLETO E CORRIGIDO) ==========
+// ========== funcoes_midia.js (COMPLETO) ==========
 
 const StickEngineMod = require('@boruto_vk7/stickengine');
 const StickEngine = StickEngineMod.default || StickEngineMod;
@@ -105,63 +105,6 @@ async function baixarVideoDoLink(texto, responder) {
 
 // ========== Play (música) ==========
 
-async function baixarAudioPorApi(videoUrl) {
-    const encoded = encodeURIComponent(videoUrl);
-    const apis = [
-        {
-            nome: 'Siputzx',
-            url: 'https://siputzx.my.id' + encoded,
-            extrair: function(d) {
-                return d && d.data && d.data.dl ? d.data.dl : (d && d.dl ? d.dl : (d && d.url ? d.url : null));
-            }
-        },
-        {
-            nome: 'DavidCyril',
-            url: 'https://davidcyriltech.my.id' + encoded,
-            extrair: function(d) {
-                return d && d.result && d.result.download_url ? d.result.download_url : (d && d.result && d.result.url ? d.result.url : (d && d.url ? d.url : null));
-            }
-        },
-        {
-            nome: 'Vreden',
-            url: 'https://vreden.my.id' + encoded,
-            extrair: function(d) {
-                return d && d.result && d.result.download && d.result.download.url ? d.result.download.url : (d && d.result && d.result.url ? d.result.url : (d && d.url ? d.url : null));
-            }
-        }
-    ];
-
-    for (let i = 0; i < apis.length; i++) {
-        const api = apis[i];
-        try {
-            console.log('[play] tentando API:', api.nome);
-            const resp = await fetch(api.url, {
-                headers: { 'User-Agent': 'Mozilla/5.0' },
-                signal: AbortSignal.timeout(25000)
-            });
-            if (!resp.ok) continue;
-            const json = await resp.json();
-            const audioUrl = api.extrair(json);
-            if (!audioUrl || typeof audioUrl !== 'string') continue;
-
-            const audioResp = await fetch(audioUrl, {
-                headers: { 'User-Agent': 'Mozilla/5.0' },
-                signal: AbortSignal.timeout(45000)
-            });
-            if (!audioResp.ok) continue;
-
-            const buffer = Buffer.from(await audioResp.arrayBuffer());
-            if (buffer.length > 10000) {
-                console.log('[play] baixado com sucesso via', api.nome, '(' + buffer.length + ' bytes)');
-                return buffer;
-            }
-        } catch (e) {
-            console.log('[play] API', api.nome, 'falhou:', e.message);
-        }
-    }
-    return null;
-}
-
 async function executarPlay(sock, from, msg, texto, responder) {
     if (!texto) return responder('❌ Digite o nome ou link da música! Ex: */play Linkin Park Numb*');
 
@@ -191,22 +134,38 @@ async function executarPlay(sock, from, msg, texto, responder) {
         console.log('[play] erro ao mandar título:', e.message);
     }
 
-    const audioBuffer = await baixarAudioPorApi(video.url);
-    if (audioBuffer) {
+    const dirAtual = process.cwd();
+    const idUnico = Date.now();
+    const arqTemp = path.join(dirAtual, 'play_temp_' + idUnico + '.%(ext)s');
+    const arqMp3 = path.join(dirAtual, 'play_temp_' + idUnico + '.mp3');
+    const cookiesArg = fs.existsSync(COOKIES_PATH) ? '--cookies "' + COOKIES_PATH + '"' : '';
+    const ffmpegArg = fs.existsSync(path.join(dirAtual, 'ffmpeg.exe'))
+        ? '--ffmpeg-location "' + dirAtual + '"'
+        : '--ffmpeg-location /usr/bin/ffmpeg';
+
+    const cmd = YTDLP_BIN + ' ' + cookiesArg + ' ' + ffmpegArg + ' --no-playlist --socket-timeout 30 ' +
+        '-f "bestaudio/best" -x --audio-format mp3 --audio-quality 5 ' +
+        '-o "' + arqTemp + '" "' + video.url + '"';
+
+    exec(cmd, { timeout: 170000 }, async (err, stdout, stderr) => {
+        if (err || !fs.existsSync(arqMp3) || fs.statSync(arqMp3).size < 1024) {
+            console.log('[play] yt-dlp erro:', stderr || err?.message);
+            if (fs.existsSync(arqMp3)) { try { fs.unlinkSync(arqMp3); } catch {} }
+            return responder('❌ Não consegui baixar o áudio dessa música.');
+        }
         try {
             await sock.sendMessage(from, {
-                audio: audioBuffer,
+                audio: fs.readFileSync(arqMp3),
                 mimetype: 'audio/mpeg',
                 fileName: titulo.replace(/[^\w\s-]/g, '').slice(0, 60) + '.mp3'
             }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
-            return;
         } catch (e) {
-            console.log('[play] erro ao enviar áudio da API:', e.message);
-            return responder('❌ Falha ao enviar o áudio no WhatsApp.');
+            console.log('[play] upload falhou:', e.message);
+            await responder('❌ Falha ao enviar o áudio.');
+        } finally {
+            if (fs.existsSync(arqMp3)) { try { fs.unlinkSync(arqMp3); } catch {} }
         }
-    }
-
-    return responder('❌ Não consegui baixar o áudio dessa música agora. Tente novamente em instantes.');
+    });
 }
 
 // ========== Detecção confiável de áudio ==========
@@ -254,35 +213,40 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
                 await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
             } catch (e) {
                 console.log('[sticker] erro stickengine gif:', e.message);
-await responder('❌ Falha ao criar figurinha.');
-}
-return;
-}
-const temAudio = await temAudioNoVideo(inputPath);
-const duracaoTotal = await getDuracaoTotal(inputPath);
-let ss = 0;
-if (posicao === 'meio' && duracaoTotal > 0) {
-ss = Math.max(0, Math.floor(duracaoTotal / 2) - Math.floor(duracao / 2));
-} else if (posicao === 'fim' && duracaoTotal > 0) {
-ss = Math.max(0, Math.floor(duracaoTotal - duracao));
-}
-videoCortado = path.join(_dirname, 'corte' + Date.now() + '.mp4');
-await execAsync(
-FFMPEG_BIN + ' -y -ss ' + ss + ' -i "' + inputPath + '" -t ' + duracao + ' -c copy "' + videoCortado + '"',
-{ timeout: 30000 }
-);
-if (temAudio) {
-await responder('🎬🔊 Criando figurinha com som...');
-try {
-const { sendSoundSticker } = await import('wa-sound-sticker');
-await sendSoundSticker(sock, from, {
-filePath: videoCortado,
-useVideoAudio: true,
-fit: 'contain',
-packName: 'WolfieBot',
-publisher: 'WolfieBot',
-});
-} catch (e) {
+                await responder('❌ Falha ao criar figurinha.');
+            }
+            return;
+        }
+
+        const temAudio = await temAudioNoVideo(inputPath);
+        const duracaoTotal = await getDuracaoTotal(inputPath);
+
+        let ss = 0;
+        if (posicao === 'meio' && duracaoTotal > 0) {
+            ss = Math.max(0, Math.floor(duracaoTotal / 2) - Math.floor(duracao / 2));
+        } else if (posicao === 'fim' && duracaoTotal > 0) {
+            ss = Math.max(0, Math.floor(duracaoTotal - duracao));
+        }
+
+        videoCortado = path.join(__dirname, 'corte_' + Date.now() + '.mp4');
+        await execAsync(
+            FFMPEG_BIN + ' -y -ss ' + ss + ' -i "' + inputPath + '" -t ' + duracao + ' -c copy "' + videoCortado + '"',
+            { timeout: 30000 }
+        );
+
+        if (temAudio) {
+            await responder('🎬🔊 Criando figurinha com som...');
+            try {
+                const { sendSoundSticker } = await import('wa-sound-sticker');
+                await sendSoundSticker(sock, from, {
+                    filePath: videoCortado,
+                    useVideoAudio: true,
+                    fit: 'contain',
+                    packName: 'WolfieBot',
+                    publisher: 'WolfieBot',
+                });
+            } catch (e) {
+Use o código com cuidado.
 console.log('[sticker] sendSoundSticker falhou:', e.message);
 try {
 const result = await StickEngine.create(fs.readFileSync(videoCortado), {

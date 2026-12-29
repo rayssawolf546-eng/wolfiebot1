@@ -1,4 +1,4 @@
-// ========== funcoes_midia.js (COMPLETO E REVISADO) ==========
+// ========== funcoes_midia.js (COMPLETO E CORRIGIDO) ==========
 
 const StickEngineMod = require('@boruto_vk7/stickengine');
 const StickEngine = StickEngineMod.default || StickEngineMod;
@@ -111,21 +111,28 @@ async function baixarAudioPorApi(videoUrl) {
         {
             nome: 'Siputzx',
             url: 'https://siputzx.my.id' + encoded,
-            extrair: (d) => d?.data?.dl || d?.dl || d?.url
+            extrair: function(d) {
+                return d && d.data && d.data.dl ? d.data.dl : (d && d.dl ? d.dl : (d && d.url ? d.url : null));
+            }
         },
         {
             nome: 'DavidCyril',
             url: 'https://davidcyriltech.my.id' + encoded,
-            extrair: (d) => d?.result?.download_url || d?.result?.url || d?.url
+            extrair: function(d) {
+                return d && d.result && d.result.download_url ? d.result.download_url : (d && d.result && d.result.url ? d.result.url : (d && d.url ? d.url : null));
+            }
         },
         {
             nome: 'Vreden',
             url: 'https://vreden.my.id' + encoded,
-            extrair: (d) => d?.result?.download?.url || d?.result?.url || d?.url
+            extrair: function(d) {
+                return d && d.result && d.result.download && d.result.download.url ? d.result.download.url : (d && d.result && d.result.url ? d.result.url : (d && d.url ? d.url : null));
+            }
         }
     ];
 
-    for (const api of apis) {
+    for (let i = 0; i < apis.length; i++) {
+        const api = apis[i];
         try {
             console.log('[play] tentando API:', api.nome);
             const resp = await fetch(api.url, {
@@ -167,7 +174,7 @@ async function executarPlay(sock, from, msg, texto, responder) {
         await responder('🔎 Procurando música...');
         try {
             const busca = await yts(texto);
-            video = busca.videos && busca.videos[0];
+            video = busca.videos && busca.videos.length > 0 ? busca.videos[0] : null;
             if (!video) return responder('❌ Música não encontrada.');
         } catch (e) {
             console.log('[play] busca falhou:', e.message);
@@ -176,7 +183,7 @@ async function executarPlay(sock, from, msg, texto, responder) {
     }
 
     const titulo = video.title || 'Música';
-    const artista = video.author?.name || '';
+    const artista = video.author ? video.author.name : '';
     const duracao = video.timestamp || '';
     try {
         await responder('🎵 *' + titulo + '*' + (artista ? '\n👤 ' + artista : '') + (duracao ? '\n⏱️ ' + duracao : ''));
@@ -199,34 +206,7 @@ async function executarPlay(sock, from, msg, texto, responder) {
         }
     }
 
-    console.log('[play] APIs falharam, tentando fallback yt-dlp...');
-    const baseArq = path.join(__dirname, 'play_' + Date.now());
-    const arqMp3 = baseArq + '.mp3';
-    const cookiesArg = fs.existsSync(COOKIES_PATH) ? '--cookies "' + COOKIES_PATH + '"' : '';
-    const ffmpegArg = fs.existsSync(path.join(__dirname, 'ffmpeg.exe'))
-        ? '--ffmpeg-location "' + __dirname + '"'
-        : '--ffmpeg-location /usr/bin/ffmpeg';
-
-    const cmd = YTDLP_BIN + ' ' + cookiesArg + ' ' + ffmpegArg + ' --no-playlist --socket-timeout 30 -x --audio-format mp3 --audio-quality 5 -o "' + baseArq + '.%(ext)s" "' + video.url + '"';
-
-    try {
-        await execAsync(cmd, { timeout: 120000 });
-        if (!fs.existsSync(arqMp3)) {
-            return responder('❌ Não consegui baixar o áudio dessa música no momento.');
-        }
-        await sock.sendMessage(from, {
-            audio: fs.readFileSync(arqMp3),
-            mimetype: 'audio/mpeg',
-            fileName: titulo.replace(/[^\w\s-]/g, '').slice(0, 60) + '.mp3'
-        }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
-    } catch (e) {
-        console.log('[play] yt-dlp erro:', e.stderr || e.err?.message || e.message);
-        await responder('❌ Falha ao baixar ou enviar a música.');
-    } finally {
-        if (fs.existsSync(arqMp3)) {
-            try { fs.unlinkSync(arqMp3); } catch {}
-        }
-    }
+    return responder('❌ Não consegui baixar o áudio dessa música agora. Tente novamente em instantes.');
 }
 
 // ========== Detecção confiável de áudio ==========
@@ -259,21 +239,21 @@ async function getDuracaoTotal(inputPath) {
 
 // ========== Processar vídeo para figurinha (com ou sem som) ==========
 async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder, duracao = 17, posicao = 'inicio') {
-let videoCortado = null;
-try {
-const isGif = inputPath.toLowerCase().endsWith('.gif');
-if (isGif) {
-await responder('🎬 Criando figurinha...');
-try {
-const gifBuffer = fs.readFileSync(inputPath);
-const result = await StickEngine.create(gifBuffer, {
-fit: 'contain',
-cropBorders: false,
-maxDuration: duracao
-});
-await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
-} catch (e) {
-console.log('[sticker] erro stickengine gif:', e.message);
+    let videoCortado = null;
+    try {
+        const isGif = inputPath.toLowerCase().endsWith('.gif');
+        if (isGif) {
+            await responder('🎬 Criando figurinha...');
+            try {
+                const gifBuffer = fs.readFileSync(inputPath);
+                const result = await StickEngine.create(gifBuffer, {
+                    fit: 'contain',
+                    cropBorders: false,
+                    maxDuration: duracao
+                });
+                await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
+            } catch (e) {
+                console.log('[sticker] erro stickengine gif:', e.message);
 await responder('❌ Falha ao criar figurinha.');
 }
 return;
@@ -432,9 +412,9 @@ return '#000000';
 async function criarStickerTexto(textoOriginal) {
 try {
 const partes = textoOriginal.split('!');
-const texto = partes[0]?.trim();
-const corTexto = partes[1]?.trim() || 'preto';
-const fonte = partes[2]?.trim() || 'sans bold';
+const texto = partes.length > 0 ? partes[0].trim() : '';
+const corTexto = partes.length > 1 && partes[1].trim() ? partes[1].trim() : 'preto';
+const fonte = partes.length > 2 && partes[2].trim() ? partes[2].trim() : 'sans bold';
 if (!texto) {
 return { erro: 'Texto vazio.' };
 }
@@ -477,7 +457,7 @@ if (!ehLink) {
 await responder('🔎 Procurando vídeo...');
 try {
 const busca = await yts(texto);
-const video = busca.videos && busca.videos[0];
+const video = busca.videos && busca.videos.length > 0 ? busca.videos[0] : null;
 if (!video) return responder('❌ Vídeo não encontrado.');
 url = video.url;
 titulo = video.title || texto;

@@ -131,7 +131,7 @@ async function executarPlay(sock, from, msg, texto, responder) {
     // 🔑 Título que vai como caption do áudio
     const titulo = video.title || 'Música';
 
-    // 🔑 Manda título, artista e duração ANTES de baixar
+    // 🔑 NOVO: manda título, artista e duração ANTES de baixar
     const artista = video.author?.name || '';
     const duracao = video.timestamp || '';
     try {
@@ -253,7 +253,7 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
                 console.log('[sticker] sendSoundSticker falhou:', e.message);
                 // Fallback: tenta StickEngine
                 try {
-                    const result = await StickEngine.create(fs.readFileSync(videoCortado), {
+const result = await StickEngine.create(fs.readFileSync(videoCortado), {
 fit: 'contain',
 maxDuration: duracao
 });
@@ -409,9 +409,9 @@ const startY = (svgHeight - (linhas.length * lineHeight)) / 2 + fontSize;
 // Escapa caracteres especiais do SVG
 const escapar = (s) => s.replace(/&/g, '&').replace(/</g, '<').replace(/>/g, '>');
 const linhasSvg = linhas.map((linha, i) =>
-<text x="50%" y="${startY + i * lineHeight}" text-anchor="middle"  font-family="${escapar(fonte)}" font-size="${fontSize}"  fill="${corHex}" font-weight="bold">${escapar(linha)}</text>
+<text x="50%" y="${startY + i * lineHeight}" text-anchor="middle" font-family="${escapar(fonte)}" font-size="${fontSize}" fill="${corHex}" font-weight="bold">${escapar(linha)}</text>
 ).join('');
-const svg = <svg width="${svgWidth}" height="${svgHeight}" xmlns="http://www.w3.org/2000/svg"> <rect width="100%" height="100%" fill="transparent"/> ${linhasSvg} </svg>;
+const svg = <svg width="${svgWidth}" height="${svgHeight}" xmlns="http://w3.org"><rect width="100%" height="100%" fill="transparent"/>${linhasSvg}</svg>;
 // Converte SVG para WebP usando sharp
 const buffer = await sharp(Buffer.from(svg))
 .webp({ quality: 90 })

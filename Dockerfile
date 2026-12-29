@@ -35,8 +35,8 @@ RUN npm install @boruto_vk7/stickengine@4.2.4 --legacy-peer-deps --no-audit --no
 RUN npm install akinator-client --legacy-peer-deps --no-audit --no-fund \
     && node -e "require('akinator-client'); console.log('✅ akinator-client OK')"
 
-# 🔑 Instala color-name-list e verifica a API oficial (importação nomeada)
-RUN npm install color-name-list@14.86.0 --legacy-peer-deps --no-audit --no-fund \
+# 🔑 Instala color-name-list compatível com CommonJS (require)
+RUN npm install color-name-list@10.31.0 --legacy-peer-deps --no-audit --no-fund \
     && node -e "const colornames = require('color-name-list'); console.log('✅ color-name-list OK:', colornames.length, 'cores')"
 
 COPY . .

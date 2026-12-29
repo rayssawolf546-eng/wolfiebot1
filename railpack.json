@@ -3,7 +3,7 @@
   "steps": {
     "install": {
       "commands": [
-        "npm install --legacy-peer-deps"
+        { "cmd": "npm ci --legacy-peer-deps", "customName": "Install dependencies" }
       ]
     }
   }

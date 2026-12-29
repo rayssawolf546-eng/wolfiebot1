@@ -277,18 +277,31 @@ async function processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
     const responder = (txt, mentions = []) => sock.sendMessage(from, { text: txt, mentions }, { quoted: msg });
     await registrarMapaLid(sock, sender, msg);
 
-     // 🔑 GATE DE ALUGUEL (só bloqueia no privado)
-    const senderNum = aluguel.normalizarNum(sender);
-    const ehDono = senderNum === aluguel.DONO;
-    const comandoTexto = body.startsWith(PREFIXO) ? body.slice(PREFIXO.length).trim().split(/ +/)[0].toLowerCase() : '';
-    const ehConnect = comandoTexto === 'connect';
+   // 🔑 GATE DE ALUGUEL (só bloqueia no privado)
+// - O próprio número do bot (fromMe=true) sempre passa
+// - O dono (aluguel.DONO) sempre passa
+// - Cliente que alugou passa se estaAtivo() reconhecer o número
+// - /connect sempre passa (pra cliente ver como alugar)
+const senderNum = aluguel.normalizarNum(sender);
+const senderNumAlt = msg.key.remoteJidAlt
+    ? aluguel.normalizarNum(msg.key.remoteJidAlt)
+    : '';
+const ehDono = msg.key.fromMe
+    || senderNum === aluguel.DONO
+    || senderNumAlt === aluguel.DONO;
+const comandoTexto = body.startsWith(PREFIXO)
+    ? body.slice(PREFIXO.length).trim().split(/ +/)[0].toLowerCase()
+    : '';
+const ehConnect = comandoTexto === 'connect';
 
-    if (!isGroup && !ehDono && !ehConnect) {
-        if (!aluguel.estaAtivo(senderNum)) {
-            if (process.env.DEBUG) console.log('[aluguel] bloqueado (privado):', senderNum);
-            return;
-        }
+if (!isGroup && !ehDono && !ehConnect) {
+    const ativo = aluguel.estaAtivo(senderNum)
+        || (senderNumAlt && aluguel.estaAtivo(senderNumAlt));
+    if (!ativo) {
+        if (process.env.DEBUG) console.log('[aluguel] bloqueado (privado):', senderNum, '| alt:', senderNumAlt);
+        return;
     }
+}
 
     // 🔑 Verifica se o sender está desligado neste chat
     if (cfg.desligados && cfg.desligados.length > 0) {

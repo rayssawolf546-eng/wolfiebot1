@@ -108,20 +108,66 @@ async function baixarVideoDoLink(texto, responder) {
 
 // ========== Play (música) ==========
 
-        // 🔑 Título que vai como caption do áudio
-        const titulo = video.title || 'Música';
+async function executarPlay(sock, from, msg, texto, responder) {
+    if (!texto) return responder('❌ Digite o nome ou link da música! Ex: */play Linkin Park Numb*');
 
-        // 🔑 NOVO: manda título, artista e duração ANTES de baixar
-        const artista = video.author?.name || '';
-        const duracao = video.timestamp || '';
+    let video = null;
+    const ehLink = /(https?:\/\/)/.test(texto);
+
+    if (ehLink) {
+        video = { url: texto, title: 'Música', author: { name: '' }, timestamp: '' };
+    } else {
+        await responder('🔎 Procurando música...');
         try {
-            await responder('🎵 *' + titulo + '*' + (artista ? '\n👤 ' + artista : '') + (duracao ? '\n⏱️ ' + duracao : ''));
+            const busca = await yts(texto);
+            video = busca.videos?.[0];
+            if (!video) return responder('❌ Música não encontrada.');
         } catch (e) {
-            console.log('[play] erro ao mandar título:', e.message);
+            console.log('[play] busca falhou:', e.message);
+            return responder('❌ Erro ao procurar música.');
         }
+    }
 
-        const cookiesArg = fs.existsSync(COOKIES_PATH) ? `--cookies "${COOKIES_PATH}"` : '';
-        const cmd = `${YTDLP_BIN} ${cookiesArg} --ffmpeg-location /usr/bin/ffmpeg --no-playlist --socket-timeout 30 -x --audio-format mp3 --audio-quality 5 -o "${baseArq}.%(ext)s" "${video.url}"`;
+    // 🔑 Título que vai como caption do áudio
+    const titulo = video.title || 'Música';
+
+    // 🔑 Manda título, artista e duração ANTES de baixar
+    const artista = video.author?.name || '';
+    const duracao = video.timestamp || '';
+    try {
+        await responder('🎵 *' + titulo + '*' + (artista ? '\n👤 ' + artista : '') + (duracao ? '\n⏱️ ' + duracao : ''));
+    } catch (e) {
+        console.log('[play] erro ao mandar título:', e.message);
+    }
+
+    const baseArq = path.join(__dirname, 'play_' + Date.now());
+    const arqMp3 = baseArq + '.mp3';
+    const cookiesArg = fs.existsSync(COOKIES_PATH) ? `--cookies "${COOKIES_PATH}"` : '';
+    const ffmpegArg = fs.existsSync(path.join(__dirname, 'ffmpeg.exe'))
+        ? `--ffmpeg-location "${__dirname}"`
+        : '--ffmpeg-location /usr/bin/ffmpeg';
+
+    const cmd = `${YTDLP_BIN} ${cookiesArg} ${ffmpegArg} --no-playlist --socket-timeout 30 -x --audio-format mp3 --audio-quality 5 -o "${baseArq}.%(ext)s" "${video.url}"`;
+
+    try {
+        await execAsync(cmd, { timeout: 120000 });
+        if (!fs.existsSync(arqMp3)) {
+            return responder('❌ Não consegui baixar o áudio dessa música.');
+        }
+        await sock.sendMessage(from, {
+            audio: fs.readFileSync(arqMp3),
+            mimetype: 'audio/mpeg',
+            fileName: titulo.replace(/[^\w\s-]/g, '').slice(0, 60) + '.mp3'
+        }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
+    } catch (e) {
+        console.log('[play] yt-dlp erro:', e.stderr || e.err?.message || e.message);
+        await responder('❌ Falha ao baixar ou enviar a música.');
+    } finally {
+        if (fs.existsSync(arqMp3)) {
+            try { fs.unlinkSync(arqMp3); } catch {}
+        }
+    }
+}
 
 // ========== Detecção confiável de áudio ==========
 async function temAudioNoVideo(inputPath) {
@@ -208,268 +254,238 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
                 // Fallback: tenta StickEngine
                 try {
                     const result = await StickEngine.create(fs.readFileSync(videoCortado), {
-                        fit: 'contain',
-                        maxDuration: duracao
-                    });
-                    await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
-                } catch (e2) {
-                    console.log('[sticker] fallback falhou:', e2.message);
-                    await responder('❌ Falha ao criar figurinha com som.');
-                }
-            }
-        } else {
-            // SEM som → StickEngine
-            await responder('🎬 Criando figurinha...');
-            try {
-                const result = await StickEngine.create(fs.readFileSync(videoCortado), {
-                    fit: 'contain',
-                    cropBorders: false,
-                    fps: 15,
-                    maxDuration: duracao
-                });
-                await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
-            } catch (e) {
-                console.log('[sticker] erro stickengine vídeo:', e.message);
-                await responder('❌ Falha ao criar figurinha.');
-            }
-        }
-    } catch (e) {
-        console.log('[sticker] erro geral:', e.message);
-        await responder('❌ Falha ao processar o vídeo.');
-    } finally {
-        if (videoCortado && fs.existsSync(videoCortado)) {
-            try { fs.unlinkSync(videoCortado); } catch {}
-        }
-        if (inputPath && fs.existsSync(inputPath)) {
-            try { fs.unlinkSync(inputPath); } catch {}
-        }
-    }
+fit: 'contain',
+maxDuration: duracao
+});
+await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
+} catch (e2) {
+console.log('[sticker] fallback falhou:', e2.message);
+await responder('❌ Falha ao criar figurinha com som.');
 }
-
+}
+} else {
+// SEM som → StickEngine
+await responder('🎬 Criando figurinha...');
+try {
+const result = await StickEngine.create(fs.readFileSync(videoCortado), {
+fit: 'contain',
+cropBorders: false,
+fps: 15,
+maxDuration: duracao
+});
+await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
+} catch (e) {
+console.log('[sticker] erro stickengine vídeo:', e.message);
+await responder('❌ Falha ao criar figurinha.');
+}
+}
+} catch (e) {
+console.log('[sticker] erro geral:', e.message);
+await responder('❌ Falha ao processar o vídeo.');
+} finally {
+if (videoCortado && fs.existsSync(videoCortado)) {
+try { fs.unlinkSync(videoCortado); } catch {}
+}
+if (inputPath && fs.existsSync(inputPath)) {
+try { fs.unlinkSync(inputPath); } catch {}
+}
+}
+}
 // ========== Executar Sticker (ponto de entrada) ==========
 async function executarSticker(sock, from, msg, inputPath, responder, posicao = 'inicio', duracao = 17) {
-    console.log('[sticker] posicao:', posicao, '| duracao:', duracao, 's');
-
-    try {
-        const ext = path.extname(inputPath).toLowerCase();
-
-        // Imagem (jpg, jpeg, png) → StickEngine direto (sem ffmpeg)
-        if (ext === '.jpg' || ext === '.jpeg' || ext === '.png') {
-            await responder('🎨 Criando figurinha...');
-            const imgBuffer = fs.readFileSync(inputPath);
-            const result = await StickEngine.create(imgBuffer, {
-                fit: 'contain',
-                cropBorders: false
-            });
-            await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
-            return;
-        }
-
-        // GIF
-        if (ext === '.gif') {
-            await responder('🎬 Criando figurinha...');
-            const gifBuffer = fs.readFileSync(inputPath);
-            const result = await StickEngine.create(gifBuffer, {
-                fit: 'contain',
-                cropBorders: false,
-                maxDuration: duracao
-            });
-            await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
-            return;
-        }
-
-        // Áudio (ogg, mp3, m4a) → wa-sound-sticker
-        if (ext === '.ogg' || ext === '.mp3' || ext === '.m4a') {
-            await responder('🎬🔊 Criando figurinha de áudio...');
-            try {
-                const { sendSoundSticker } = await import('wa-sound-sticker');
-                await sendSoundSticker(sock, from, {
-                    filePath: inputPath,
-                    useVideoAudio: true,
-                    fit: 'contain',
-                    packName: 'WolfieBot',
-                    publisher: 'WolfieBot',
-                });
-            } catch (e) {
-                console.log('[sticker] áudio sendSoundSticker falhou:', e.message);
-                await responder('❌ Falha ao criar figurinha de áudio.');
-            }
-            return;
-        }
-
-        // Vídeo (mp4, webm, etc.) → processarVideoParaFigurinha
-        await processarVideoParaFigurinha(sock, from, msg, inputPath, responder, duracao, posicao);
-
-    } catch (e) {
-        console.log('[sticker] erro geral:', e.message);
-        await responder('❌ Falha ao processar a mídia.');
-    }
+console.log('[sticker] posicao:', posicao, '| duracao:', duracao, 's');
+try {
+const ext = path.extname(inputPath).toLowerCase();
+// Imagem (jpg, jpeg, png) → StickEngine direto (sem ffmpeg)
+if (ext === '.jpg' || ext === '.jpeg' || ext === '.png') {
+await responder('🎨 Criando figurinha...');
+const imgBuffer = fs.readFileSync(inputPath);
+const result = await StickEngine.create(imgBuffer, {
+fit: 'contain',
+cropBorders: false
+});
+await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
+return;
 }
-
+// GIF
+if (ext === '.gif') {
+await responder('🎬 Criando figurinha...');
+const gifBuffer = fs.readFileSync(inputPath);
+const result = await StickEngine.create(gifBuffer, {
+fit: 'contain',
+cropBorders: false,
+maxDuration: duracao
+});
+await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
+return;
+}
+// Áudio (ogg, mp3, m4a) → wa-sound-sticker
+if (ext === '.ogg' || ext === '.mp3' || ext === '.m4a') {
+await responder('🎬🔊 Criando figurinha de áudio...');
+try {
+const { sendSoundSticker } = await import('wa-sound-sticker');
+await sendSoundSticker(sock, from, {
+filePath: inputPath,
+useVideoAudio: true,
+fit: 'contain',
+packName: 'WolfieBot',
+publisher: 'WolfieBot',
+});
+} catch (e) {
+console.log('[sticker] áudio sendSoundSticker falhou:', e.message);
+await responder('❌ Falha ao criar figurinha de áudio.');
+}
+return;
+}
+// Vídeo (mp4, webm, etc.) → processarVideoParaFigurinha
+await processarVideoParaFigurinha(sock, from, msg, inputPath, responder, duracao, posicao);
+} catch (e) {
+console.log('[sticker] erro geral:', e.message);
+await responder('❌ Falha ao processar a mídia.');
+}
+}
 // ========== Figurinha de texto (suporta nomes de cores e hex) ==========
-
 const CORES_NOMEADAS = {
-    'preto': '#000000', 'branco': '#ffffff', 'vermelho': '#ff0000',
-    'verde': '#00ff00', 'azul': '#0000ff', 'amarelo': '#ffff00',
-    'laranja': '#ffa500', 'roxo': '#800080', 'rosa': '#ffc0cb',
-    'cinza': '#808080', 'marrom': '#a52a2a', 'ciano': '#00ffff',
-    'magenta': '#ff00ff', 'lima': '#00ff00', 'indigo': '#4b0082',
-    'violeta': '#ee82ee', 'dourado': '#ffd700', 'prata': '#c0c0c0',
-    'bege': '#f5f5dc', 'salmão': '#fa8072', 'coral': '#ff7f50',
-    'turquesa': '#40e0d0', 'azul-marinho': '#000080', 'verde-oliva': '#808000',
-    'púrpura': '#800080', 'escarlate': '#ff2400', 'lilás': '#c8a2c8',
-    'marfim': '#fffff0', 'chocolate': '#d2691e', 'tomate': '#ff6347',
-    'mostarda': '#ffdb58', 'menta': '#98ff98', 'lavanda': '#e6e6fa',
-    'creme': '#fffdd0', 'areia': '#c2b280', 'carvão': '#36454f',
-    'azul-céu': '#87ceeb', 'verde-limão': '#32cd32', 'rosa-choque': '#ff69b4'
+'preto': '#000000', 'branco': '#ffffff', 'vermelho': '#ff0000',
+'verde': '#00ff00', 'azul': '#0000ff', 'amarelo': '#ffff00',
+'laranja': '#ffa500', 'roxo': '#800080', 'rosa': '#ffc0cb',
+'cinza': '#808080', 'marrom': '#a52a2a', 'ciano': '#00ffff',
+'magenta': '#ff00ff', 'lima': '#00ff00', 'indigo': '#4b0082',
+'violeta': '#ee82ee', 'dourado': '#ffd700', 'prata': '#c0c0c0',
+'bege': '#f5f5dc', 'salmão': '#fa8072', 'coral': '#ff7f50',
+'turquesa': '#40e0d0', 'azul-marinho': '#000080', 'verde-oliva': '#808000',
+'púrpura': '#800080', 'escarlate': '#ff2400', 'lilás': '#c8a2c8',
+'marfim': '#fffff0', 'chocolate': '#d2691e', 'tomate': '#ff6347',
+'mostarda': '#ffdb58', 'menta': '#98ff98', 'lavanda': '#e6e6fa',
+'creme': '#fffdd0', 'areia': '#c2b280', 'carvão': '#36454f',
+'azul-céu': '#87ceeb', 'verde-limão': '#32cd32', 'rosa-choque': '#ff69b4'
 };
-
 function resolverCor(corTexto) {
-    if (!corTexto) return '#000000';
-    const cor = corTexto.trim().toLowerCase();
-    // Se for hex (#rrggbb ou #rgb)
-    if (/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(cor)) {
-        return cor;
-    }
-    // Se for nome de cor
-    if (CORES_NOMEADAS[cor]) {
-        return CORES_NOMEADAS[cor];
-    }
-    // Tenta usar color-name-list se disponível (fallback)
-    try {
-        const colornames = require('color-name-list');
-        const encontrada = colornames.find(c => 
-            c.name.toLowerCase() === cor || 
-            c.name.toLowerCase().includes(cor)
-        );
-        if (encontrada) return encontrada.hex;
-    } catch (e) {
-        // color-name-list não disponível, ignora
-    }
-    return '#000000'; // fallback
+if (!corTexto) return '#000000';
+const cor = corTexto.trim().toLowerCase();
+// Se for hex (#rrggbb ou #rgb)
+if (/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(cor)) {
+return cor;
 }
-
+// Se for nome de cor
+if (CORES_NOMEADAS[cor]) {
+return CORES_NOMEADAS[cor];
+}
+// Tenta usar color-name-list se disponível (fallback)
+try {
+const mod = require('color-name-list');
+const colornames = mod.colorNameList || mod.default || mod;
+if (Array.isArray(colornames)) {
+const encontrada = colornames.find(c =>
+c.name.toLowerCase() === cor ||
+c.name.toLowerCase().includes(cor)
+);
+if (encontrada) return encontrada.hex;
+}
+} catch (e) {
+// color-name-list não disponível, ignora
+}
+return '#000000'; // fallback
+}
 async function criarStickerTexto(textoOriginal) {
-    try {
-        // Parse: texto!cor!fonte
-        const partes = textoOriginal.split('!');
-        const texto = partes[0]?.trim();
-        const corTexto = partes[1]?.trim() || 'preto';
-        const fonte = partes[2]?.trim() || 'sans bold';
-
-        if (!texto) {
-            return { erro: 'Texto vazio.' };
-        }
-
-        const corHex = resolverCor(corTexto);
-        console.log('[ttp] texto:', texto, '| cor:', corHex, '| fonte:', fonte);
-
-        // Gera imagem SVG com o texto
-        const svgWidth = 512;
-        const svgHeight = 512;
-        const fontSize = 48;
-        const linhas = texto.split('\n');
-        const lineHeight = fontSize * 1.2;
-        const startY = (svgHeight - (linhas.length * lineHeight)) / 2 + fontSize;
-
-        // Escapa caracteres especiais do SVG
-        const escapar = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-
-        const linhasSvg = linhas.map((linha, i) => 
-            `<text x="50%" y="${startY + i * lineHeight}" text-anchor="middle" 
-                   font-family="${escapar(fonte)}" font-size="${fontSize}" 
-                   fill="${corHex}" font-weight="bold">${escapar(linha)}</text>`
-        ).join('');
-
-        const svg = `<svg width="${svgWidth}" height="${svgHeight}" xmlns="http://www.w3.org/2000/svg">
-            <rect width="100%" height="100%" fill="transparent"/>
-            ${linhasSvg}
-        </svg>`;
-
-        // Converte SVG para WebP usando sharp
-        const buffer = await sharp(Buffer.from(svg))
-            .webp({ quality: 90 })
-            .toBuffer();
-
-        return { buffer };
-    } catch (e) {
-        console.log('[ttp] erro ao criar sticker:', e.message);
-        return { erro: 'Falha ao criar figurinha de texto.' };
-    }
+try {
+// Parse: texto!cor!fonte
+const partes = textoOriginal.split('!');
+const texto = partes[0]?.trim();
+const corTexto = partes[1]?.trim() || 'preto';
+const fonte = partes[2]?.trim() || 'sans bold';
+if (!texto) {
+return { erro: 'Texto vazio.' };
+}
+const corHex = resolverCor(corTexto);
+console.log('[ttp] texto:', texto, '| cor:', corHex, '| fonte:', fonte);
+// Gera imagem SVG com o texto
+const svgWidth = 512;
+const svgHeight = 512;
+const fontSize = 48;
+const linhas = texto.split('\n');
+const lineHeight = fontSize * 1.2;
+const startY = (svgHeight - (linhas.length * lineHeight)) / 2 + fontSize;
+// Escapa caracteres especiais do SVG
+const escapar = (s) => s.replace(/&/g, '&').replace(/</g, '<').replace(/>/g, '>');
+const linhasSvg = linhas.map((linha, i) =>
+<text x="50%" y="${startY + i * lineHeight}" text-anchor="middle"  font-family="${escapar(fonte)}" font-size="${fontSize}"  fill="${corHex}" font-weight="bold">${escapar(linha)}</text>
+).join('');
+const svg = <svg width="${svgWidth}" height="${svgHeight}" xmlns="http://www.w3.org/2000/svg"> <rect width="100%" height="100%" fill="transparent"/> ${linhasSvg} </svg>;
+// Converte SVG para WebP usando sharp
+const buffer = await sharp(Buffer.from(svg))
+.webp({ quality: 90 })
+.toBuffer();
+return { buffer };
+} catch (e) {
+console.log('[ttp] erro ao criar sticker:', e.message);
+return { erro: 'Falha ao criar figurinha de texto.' };
+}
 }
 // ========== /yt — baixa e envia VÍDEO (com som) ==========
-
 async function executarYt(sock, from, msg, texto, responder) {
-    if (!texto) return responder('❌ Digite o nome ou link do vídeo! Ex: */yt Linkin Park Numb*');
-
-    let url = texto;
-    let titulo = texto;
-    const ehLink = /(https?:\/\/)/.test(texto);
-
-    if (!ehLink) {
-        await responder('🔎 Procurando vídeo...');
-        try {
-            const busca = await yts(texto);
-            const video = busca.videos?.[0];
-            if (!video) return responder('❌ Vídeo não encontrado.');
-            url = video.url;
-            titulo = video.title || texto;
-        } catch (e) {
-            console.log('[yt] busca falhou:', e.message);
-            return responder('❌ Erro ao procurar vídeo.');
-        }
-    }
-
-    await responder('🎬 *' + titulo + '*\n⏳ Baixando vídeo, aguarde...');
-
-    const arqSaida = path.join(__dirname, 'yt_' + Date.now() + '.mp4');
-    const cookiesArg = fs.existsSync(COOKIES_PATH) ? `--cookies "${COOKIES_PATH}"` : '';
-    const ffmpegArg = fs.existsSync(path.join(__dirname, 'ffmpeg.exe'))
-        ? `--ffmpeg-location "${__dirname}"`
-        : '--ffmpeg-location /usr/bin/ffmpeg';
-
-    const cmd = `${YTDLP_BIN} ${cookiesArg} ${ffmpegArg} --no-playlist --socket-timeout 30 ` +
-        `-f "bestvideo[ext=mp4][height<=720]+bestaudio[ext=m4a]/best[ext=mp4][height<=720]/best" ` +
-        `--merge-output-format mp4 --max-filesize 60M -o "${arqSaida}" "${url}"`;
-
-    exec(cmd, { timeout: 170000 }, async (err, stdout, stderr) => {
-        if (err || !fs.existsSync(arqSaida) || fs.statSync(arqSaida).size < 1024) {
-            console.log('[yt] yt-dlp erro:', stderr || err?.message);
-            if (fs.existsSync(arqSaida)) { try { fs.unlinkSync(arqSaida); } catch {} }
-            return responder('❌ Não consegui baixar esse vídeo. Tenta outro nome ou link (ou o vídeo é grande demais).');
-        }
-
-        try {
-            const tamanho = fs.statSync(arqSaida).size;
-            if (tamanho > 64 * 1024 * 1024) {
-                await sock.sendMessage(from, {
-                    document: fs.readFileSync(arqSaida),
-                    mimetype: 'video/mp4',
-                    fileName: titulo.replace(/[^\w\s-]/g, '').slice(0, 60) + '.mp4',
-                    caption: '🎬 ' + titulo
-                }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
-            } else {
-                await sock.sendMessage(from, {
-                    video: fs.readFileSync(arqSaida),
-                    mimetype: 'video/mp4',
-                    caption: '🎬 ' + titulo
-                }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
-            }
-        } catch (e) {
-            console.log('[yt] upload falhou:', e.message);
-            await responder('❌ Falha ao enviar o vídeo (talvez seja grande demais pro WhatsApp).');
-        } finally {
-            if (fs.existsSync(arqSaida)) { try { fs.unlinkSync(arqSaida); } catch {} }
-        }
-    });
+if (!texto) return responder('❌ Digite o nome ou link do vídeo! Ex: /yt Linkin Park Numb');
+let url = texto;
+let titulo = texto;
+const ehLink = /(https?://)/.test(texto);
+if (!ehLink) {
+await responder('🔎 Procurando vídeo...');
+try {
+const busca = await yts(texto);
+const video = busca.videos?.[0];
+if (!video) return responder('❌ Vídeo não encontrado.');
+url = video.url;
+titulo = video.title || texto;
+} catch (e) {
+console.log('[yt] busca falhou:', e.message);
+return responder('❌ Erro ao procurar vídeo.');
+}
+}
+await responder('🎬 ' + titulo + '\n⏳ Baixando vídeo, aguarde...');
+const arqSaida = path.join(_dirname, 'yt' + Date.now() + '.mp4');
+const cookiesArg = fs.existsSync(COOKIES_PATH) ? --cookies "${COOKIES_PATH}" : '';
+const ffmpegArg = fs.existsSync(path.join(__dirname, 'ffmpeg.exe'))
+? --ffmpeg-location "${__dirname}"
+: '--ffmpeg-location /usr/bin/ffmpeg';
+const cmd = ${YTDLP_BIN} ${cookiesArg} ${ffmpegArg} --no-playlist --socket-timeout 30  +
+-f "bestvideo[ext=mp4][height<=720]+bestaudio[ext=m4a]/best[ext=mp4][height<=720]/best"  +
+--merge-output-format mp4 --max-filesize 60M -o "${arqSaida}" "${url}";
+exec(cmd, { timeout: 170000 }, async (err, stdout, stderr) => {
+if (err || !fs.existsSync(arqSaida) || fs.statSync(arqSaida).size < 1024) {
+console.log('[yt] yt-dlp erro:', stderr || err?.message);
+if (fs.existsSync(arqSaida)) { try { fs.unlinkSync(arqSaida); } catch {} }
+return responder('❌ Não consegui baixar esse vídeo. Tenta outro nome ou link (ou o vídeo é grande demais).');
+}
+try {
+const tamanho = fs.statSync(arqSaida).size;
+if (tamanho > 64 * 1024 * 1024) {
+await sock.sendMessage(from, {
+document: fs.readFileSync(arqSaida),
+mimetype: 'video/mp4',
+fileName: titulo.replace(/[^\w\s-]/g, '').slice(0, 60) + '.mp4',
+caption: '🎬 ' + titulo
+}, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
+} else {
+await sock.sendMessage(from, {
+video: fs.readFileSync(arqSaida),
+mimetype: 'video/mp4',
+caption: '🎬 ' + titulo
+}, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
+}
+} catch (e) {
+console.log('[yt] upload falhou:', e.message);
+await responder('❌ Falha ao enviar o vídeo (talvez seja grande demais pro WhatsApp).');
+} finally {
+if (fs.existsSync(arqSaida)) { try { fs.unlinkSync(arqSaida); } catch {} }
+}
+});
 }
 // ========== Exportações ==========
-
 module.exports = {
-    baixarVideoDoLink,
-    executarPlay,
-    executarYt,
-    processarVideoParaFigurinha,
-    criarStickerTexto,
-    executarSticker
+baixarVideoDoLink,
+executarPlay,
+executarYt,
+processarVideoParaFigurinha,
+criarStickerTexto,
+executarSticker
 };

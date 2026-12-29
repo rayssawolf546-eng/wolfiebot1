@@ -45,4 +45,5 @@ COPY . .
 EXPOSE 7860
 ENV PORT=7860
 
-CMD ["node", "index.js"]
+CMD ["node", "--experimental-print-required-tla", "index.js"]
+

@@ -8,7 +8,7 @@
     "@noxstraa/baileys": "^1.0.27",
     "@satorufx/mediadownloader": "^1.1.0",
     "@tteg/tteg": "^0.1.0",
-    "@whiskeysockets/baileys": "^7.2.2",
+    "@whiskeysockets/baileys": "6.7.16",
     "agent-base": "^6.0.2",
     "akinator-client": "^1.4.0",
     "ansi-regex": "^3.0.1",
@@ -144,6 +144,6 @@
     "yt-search": "^2.13.1"
   },
   "scripts": {
-  "start": "node --no-experimental-require-module index.js"
-}
+    "start": "node index.js"
+  }
 }

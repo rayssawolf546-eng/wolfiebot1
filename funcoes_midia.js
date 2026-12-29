@@ -386,14 +386,16 @@ const lineHeight = fontSize * 1.2;
 const startY = (svgHeight - (linhas.length * lineHeight)) / 2 + fontSize;
 const escapar = (s) => s.replace(/&/g, '&').replace(/</g, '<').replace(/>/g, '>');
 const linhasSvg = linhas.map((linha, i) =>
-'<text x="50%" y="' + (startY + i * lineHeight) + '" text-anchor="middle" ' +
+String.fromCharCode(60) + 'text x="50%" y="' + (startY + i * lineHeight) + '" text-anchor="middle" ' +
 'font-family="' + escapar(fonte) + '" font-size="' + fontSize + '" ' +
-'fill="' + corHex + '" font-weight="bold">' + escapar(linha) + ''
+'fill="' + corHex + '" font-weight="bold"' + String.fromCharCode(62) + escapar(linha) +
+String.fromCharCode(60) + '/text' + String.fromCharCode(62)
 ).join('');
-const svg = '' +
-'' +
+const svgNs = 'http:' + 'w3.org';
+const svg = String.fromCharCode(60) + 'svg width="' + svgWidth + '" height="' + svgHeight + '" xmlns="' + svgNs + '"' + String.fromCharCode(62) +
+String.fromCharCode(60) + 'rect width="100%" height="100%" fill="transparent"/' + String.fromCharCode(62) +
 linhasSvg +
-'';
+String.fromCharCode(60) + '/svg' + String.fromCharCode(62);
 const buffer = await sharp(Buffer.from(svg))
 .webp({ quality: 90 })
 .toBuffer();
@@ -423,10 +425,11 @@ return responder('❌ Erro ao procurar vídeo.');
 }
 }
 await responder('🎬 ' + titulo + '\n⏳ Baixando vídeo, aguarde...');
-const arqSaida = path.join(_dirname, 'yt' + Date.now() + '.mp4');
+const dirAtual = process.cwd();
+const arqSaida = path.join(dirAtual, 'yt_' + Date.now() + '.mp4');
 const cookiesArg = fs.existsSync(COOKIES_PATH) ? '--cookies "' + COOKIES_PATH + '"' : '';
-const ffmpegArg = fs.existsSync(path.join(__dirname, 'ffmpeg.exe'))
-? '--ffmpeg-location "' + __dirname + '"'
+const ffmpegArg = fs.existsSync(path.join(dirAtual, 'ffmpeg.exe'))
+? '--ffmpeg-location "' + dirAtual + '"'
 : '--ffmpeg-location /usr/bin/ffmpeg';
 const cmd = YTDLP_BIN + ' ' + cookiesArg + ' ' + ffmpegArg + ' --no-playlist --socket-timeout 30 ' +
 '-f "bestvideo[ext=mp4][height<=720]+bestaudio[ext=m4a]/best[ext=mp4][height<=720]/best" ' +

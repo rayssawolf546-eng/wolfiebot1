@@ -2,9 +2,8 @@
   "$schema": "https://schema.railpack.com",
   "steps": {
     "install": {
-      "commands": [
-        { "cmd": "npm ci --legacy-peer-deps", "customName": "Install dependencies" }
-      ]
+      "commands": ["npm ci --legacy-peer-deps"],
+      "caches": []
     }
   }
 }

@@ -1,4 +1,4 @@
-// ========== funcoes_midia.js (COMPLETO) ==========
+// ========== funcoes_midia.js ==========
 
 const StickEngineMod = require('@boruto_vk7/stickengine');
 const StickEngine = StickEngineMod.default || StickEngineMod;
@@ -246,7 +246,6 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
                     publisher: 'WolfieBot',
                 });
             } catch (e) {
-Use o código com cuidado.
 console.log('[sticker] sendSoundSticker falhou:', e.message);
 try {
 const result = await StickEngine.create(fs.readFileSync(videoCortado), {

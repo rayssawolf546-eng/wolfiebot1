@@ -61,10 +61,10 @@ async function resolverLinkComRahad(url) {
 }
 
 async function baixarVideoDoLink(texto, responder) {
-    const matchLink = texto.match(/(https?:\/\/[^\s]+)/);
-    if (!matchLink) return { erro: '❌ Nenhum link encontrado.' };
+    const palavras = texto.split(/\s+/);
+    const url = palavras.find(p => p.startsWith('http://') || p.startsWith('https://'));
+    if (!url) return { erro: '❌ Nenhum link encontrado.' };
 
-    const url = matchLink[1];
     const videoBaixado = path.join(__dirname, 'vid_in_' + Date.now() + '.mp4');
 
     const urlDireta = await resolverLinkComRahad(url);
@@ -109,7 +109,7 @@ async function executarPlay(sock, from, msg, texto, responder) {
     if (!texto) return responder('❌ Digite o nome ou link da música! Ex: */play Linkin Park Numb*');
 
     let video = null;
-    const ehLink = /(https?:\/\/)/.test(texto);
+    const ehLink = texto.includes('http://') || texto.includes('https://');
 
     if (ehLink) {
         video = { url: texto, title: 'Música', author: { name: '' }, timestamp: '' };
@@ -117,7 +117,7 @@ async function executarPlay(sock, from, msg, texto, responder) {
         await responder('🔎 Procurando música...');
         try {
             const busca = await yts(texto);
-            video = busca.videos?.[0];
+            video = busca.videos && busca.videos[0];
             if (!video) return responder('❌ Música não encontrada.');
         } catch (e) {
             console.log('[play] busca falhou:', e.message);
@@ -248,7 +248,7 @@ async function processarVideoParaFigurinha(sock, from, msg, inputPath, responder
                         maxDuration: duracao
                     });
                     await sock.sendMessage(from, { sticker: result.buffer }, { quoted: msg });
-                } catch (e2) {
+} catch (e2) {
 console.log('[sticker] fallback falhou:', e2.message);
 await responder('❌ Falha ao criar figurinha com som.');
 }
@@ -408,12 +408,12 @@ async function executarYt(sock, from, msg, texto, responder) {
 if (!texto) return responder('❌ Digite o nome ou link do vídeo! Ex: /yt Linkin Park Numb');
 let url = texto;
 let titulo = texto;
-const ehLink = /(https?://)/.test(texto);
+const ehLink = texto.includes('http://') || texto.includes('https://');
 if (!ehLink) {
 await responder('🔎 Procurando vídeo...');
 try {
 const busca = await yts(texto);
-const video = busca.videos?.[0];
+const video = busca.videos && busca.videos[0];
 if (!video) return responder('❌ Vídeo não encontrado.');
 url = video.url;
 titulo = video.title || texto;

@@ -1,0 +1,228 @@
+// ========== ponte_comunidade.js ==========
+// Detecta e responde AUTOMATICAMENTE em qualquer subgrupo de Comunidade (atual ou futuro)
+
+const { Client, LocalAuth, MessageMedia } = require('whatsapp-web.js');
+const path = require('path');
+const fs = require('fs');
+const comandos = require('./comandos');
+
+const PREFIXO = '/';
+const NUMERO_BOT = (process.env.NUMERO_BOT || '').replace(/[^0-9]/g, '');
+const historicoChavesChat = new Map();
+const cacheMensagensWweb = new Map();
+
+if (!global.wolfiePonteIds) global.wolfiePonteIds = new Set();
+
+// Verifica se o grupo pertence a alguma Comunidade (subgrupo)
+function ehSubgrupoDeComunidade(chat) {
+    if (!chat || !chat.isGroup) return false;
+    const meta = chat.groupMetadata || chat._data?.groupMetadata || chat._data || {};
+    return Boolean(
+        meta.parentGroup ||
+        meta.parentGroupId ||
+        chat._data?.parentGroup ||
+        chat.isCommunitySubgroup
+    );
+}
+
+// Adapta o cliente do whatsapp-web.js para funcionar com o comandos.js
+function criarSockAdaptado(client) {
+    return {
+        user: {
+            id: NUMERO_BOT + ':0@s.whatsapp.net',
+            lid: ''
+        },
+        sendMessage: async (jid, content, options = {}) => {
+            const chatId = jid.endsWith('@g.us') || jid.endsWith('@c.us')
+                ? jid
+                : jid.replace('@s.whatsapp.net', '@c.us');
+
+            const sendOpts = {};
+            if (options?.quoted?.key?.id && cacheMensagensWweb.has(options.quoted.key.id)) {
+                sendOpts.quotedMessageId = options.quoted.key.id;
+            }
+            if (Array.isArray(content.mentions) && content.mentions.length > 0) {
+                sendOpts.mentions = content.mentions.map(m =>
+                    m.replace('@s.whatsapp.net', '@c.us')
+                );
+            }
+
+            if (content.text) {
+                return await client.sendMessage(chatId, content.text, sendOpts);
+            }
+
+            if (content.sticker) {
+                const media = new MessageMedia('image/webp', Buffer.from(content.sticker).toString('base64'), 'sticker.webp');
+                return await client.sendMessage(chatId, media, { ...sendOpts, sendMediaAsSticker: true });
+            }
+
+            if (content.image) {
+                const buf = Buffer.isBuffer(content.image) ? content.image : fs.readFileSync(content.image.url);
+                const media = new MessageMedia('image/jpeg', buf.toString('base64'), 'image.jpg');
+                return await client.sendMessage(chatId, media, { ...sendOpts, caption: content.caption || '' });
+            }
+
+            if (content.video) {
+                const buf = Buffer.isBuffer(content.video) ? content.video : fs.readFileSync(content.video.url);
+                const media = new MessageMedia('video/mp4', buf.toString('base64'), 'video.mp4');
+                return await client.sendMessage(chatId, media, {
+                    ...sendOpts,
+                    caption: content.caption || '',
+                    sendVideoAsGif: !!content.gifPlayback
+                });
+            }
+
+            if (content.audio) {
+                const buf = Buffer.isBuffer(content.audio) ? content.audio : fs.readFileSync(content.audio.url);
+                const media = new MessageMedia(content.mimetype || 'audio/mpeg', buf.toString('base64'), content.fileName || 'audio.mp3');
+                return await client.sendMessage(chatId, media, { ...sendOpts, sendAudioAsVoice: !!content.ptt });
+            }
+
+            if (content.document) {
+                const buf = Buffer.isBuffer(content.document) ? content.document : fs.readFileSync(content.document.url);
+                const media = new MessageMedia(content.mimetype || 'application/octet-stream', buf.toString('base64'), content.fileName || 'arquivo');
+                return await client.sendMessage(chatId, media, { ...sendOpts, caption: content.caption || '', sendMediaAsDocument: true });
+            }
+        },
+        groupMetadata: async (jid) => {
+            const chat = await client.getChatById(jid);
+            return {
+                id: jid,
+                subject: chat.name || 'Grupo',
+                participants: (chat.participants || []).map(p => ({
+                    id: p.id._serialized.replace('@c.us', '@s.whatsapp.net'),
+                    admin: p.isSuperAdmin ? 'superadmin' : (p.isAdmin ? 'admin' : null)
+                }))
+            };
+        },
+        groupParticipantsUpdate: async (jid, participantes, acao) => {
+            const chat = await client.getChatById(jid);
+            const ids = participantes.map(p => p.replace('@s.whatsapp.net', '@c.us'));
+            if (acao === 'remove') return await chat.removeParticipants(ids);
+            if (acao === 'add') return await chat.addParticipants(ids);
+            if (acao === 'promote') return await chat.promoteParticipants(ids);
+            if (acao === 'demote') return await chat.demoteParticipants(ids);
+        },
+        groupSettingUpdate: async (jid, setting) => {
+            const chat = await client.getChatById(jid);
+            return await chat.setMessagesAdminsOnly(setting === 'announcement');
+        },
+        chatModify: async () => {}
+    };
+}
+
+function iniciarPonteComunidade() {
+    if (!NUMERO_BOT) {
+        console.log('[ponte] NUMERO_BOT não definido, ponte desativada.');
+        return;
+    }
+
+    const client = new Client({
+        authStrategy: new LocalAuth({
+            dataPath: path.join(__dirname, 'cookies', 'sessao_ponte_wweb')
+        }),
+        pairWithPhoneNumber: {
+            phoneNumber: NUMERO_BOT,
+            showNotification: true
+        },
+        puppeteer: {
+            executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || '/usr/bin/chromium',
+            headless: true,
+            args: [
+                '--no-sandbox',
+                '--disable-setuid-sandbox',
+                '--disable-dev-shm-usage',
+                '--disable-gpu',
+                '--no-zygote',
+                '--single-process',
+                '--disable-extensions',
+                '--js-flags=--max-old-space-size=256'
+            ]
+        }
+    });
+
+    const sockAdaptado = criarSockAdaptado(client);
+
+    client.on('code', (code) => {
+        console.log('\n=== CODIGO PONTE COMUNIDADE: ' + code + ' ===\n');
+    });
+
+    client.on('ready', () => {
+        console.log('🌉 [ponte] Ponte Automática de Comunidades Online!');
+    });
+
+    client.on('auth_failure', (msg) => {
+        console.log('[ponte] falha na autenticação:', msg);
+    });
+
+    client.on('message_create', async (wmsg) => {
+        try {
+            const chat = await wmsg.getChat();
+            if (!chat.isGroup) return;
+
+            // Atua AUTOMATICAMENTE em qualquer subgrupo de Comunidade (atual ou novo)
+            if (!ehSubgrupoDeComunidade(chat)) return;
+
+            const msgId = wmsg.id?.id || wmsg.id?._serialized;
+            if (!msgId || global.wolfiePonteIds.has(msgId)) return;
+            global.wolfiePonteIds.add(msgId);
+            if (global.wolfiePonteIds.size > 1000) {
+                global.wolfiePonteIds.delete(global.wolfiePonteIds.values().next().value);
+            }
+
+            const from = chat.id._serialized;
+            const senderCru = wmsg.author || wmsg.from;
+            const sender = senderCru.replace('@c.us', '@s.whatsapp.net');
+            const body = wmsg.body || '';
+
+            if (wmsg.fromMe && !body.startsWith(PREFIXO)) return;
+
+            cacheMensagensWweb.set(wmsg.id._serialized, wmsg);
+            if (cacheMensagensWweb.size > 500) {
+                cacheMensagensWweb.delete(cacheMensagensWweb.keys().next().value);
+            }
+
+            if (!historicoChavesChat.has(from)) historicoChavesChat.set(from, []);
+            const lista = historicoChavesChat.get(from);
+            lista.push({ key: { id: wmsg.id._serialized, fromMe: wmsg.fromMe }, sender });
+            if (lista.length > 300) lista.shift();
+
+            const quotedMsg = wmsg.hasQuotedMsg ? await wmsg.getQuotedMessage().catch(() => null) : null;
+            const mencoes = (wmsg.mentionedIds || []).map(m => m.replace('@c.us', '@s.whatsapp.net'));
+
+            const msgAdaptada = {
+                key: {
+                    remoteJid: from,
+                    fromMe: wmsg.fromMe,
+                    id: wmsg.id._serialized,
+                    participant: sender
+                },
+                pushName: wmsg._data?.notifyName || sender.split('@')[0],
+                message: {
+                    conversation: body,
+                    extendedTextMessage: {
+                        text: body,
+                        contextInfo: {
+                            mentionedJid: mencoes,
+                            participant: quotedMsg ? (quotedMsg.author || quotedMsg.from).replace('@c.us', '@s.whatsapp.net') : undefined,
+                            stanzaId: quotedMsg ? quotedMsg.id._serialized : undefined,
+                            quotedMessage: quotedMsg ? { conversation: quotedMsg.body || '' } : undefined
+                        }
+                    }
+                }
+            };
+
+            console.log('[PONTE-COMUNIDADE]', chat.name, '|', sender, ':', JSON.stringify(body));
+
+            if (typeof comandos.processarMensagem === 'function') {
+                await comandos.processarMensagem(sockAdaptado, msgAdaptada, body, from, true, sender, PREFIXO, historicoChavesChat);
+            }
+        } catch (e) {
+            console.log('[ponte] erro ao processar msg:', e.message);
+        }
+    });
+
+    client.initialize().catch(e => console.log('[ponte] erro ao iniciar:', e.message));
+}
+
+iniciarPonteComunidade();

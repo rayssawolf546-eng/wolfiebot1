@@ -13,6 +13,16 @@ const cacheMensagensWweb = new Map();
 
 if (!global.wolfiePonteIds) global.wolfiePonteIds = new Set();
 
+// Evita que erros internos do Puppeteer/whatsapp-web.js derrubem o bot principal
+process.on('unhandledRejection', (err) => {
+    const msg = String(err?.message || err || '');
+    if (msg.includes('requestPairingCode') || msg.includes('ExecutionContext') || msg.includes('t: t')) {
+        console.log('[ponte] aviso: pareamento da ponte aguardando liberação do WhatsApp (rate-limit).');
+        return;
+    }
+    console.log('[unhandledRejection]', msg);
+});
+
 // Localiza o navegador real instalado na imagem do Playwright
 function encontrarChromium() {
     const pastasPw = ['/ms-playwright', '/root/.cache/ms-playwright'];
@@ -145,14 +155,19 @@ function iniciarPonteComunidade() {
     const chromeBin = encontrarChromium();
     console.log('[ponte] Chromium detectado em:', chromeBin || 'padrão');
 
+    const pastaSessaoPonte = path.join(__dirname, 'cookies', 'sessao_ponte_wweb');
+    const jaTemSessao = fs.existsSync(path.join(pastaSessaoPonte, 'session'));
+
     const client = new Client({
         authStrategy: new LocalAuth({
-            dataPath: path.join(__dirname, 'cookies', 'sessao_ponte_wweb')
+            dataPath: pastaSessaoPonte
         }),
-        pairWithPhoneNumber: {
-            phoneNumber: NUMERO_BOT,
-            showNotification: true
-        },
+        ...(jaTemSessao ? {} : {
+            pairWithPhoneNumber: {
+                phoneNumber: NUMERO_BOT,
+                showNotification: true
+            }
+        }),
         puppeteer: {
             executablePath: chromeBin,
             headless: true,
@@ -175,6 +190,10 @@ function iniciarPonteComunidade() {
         console.log('\n=== CODIGO PONTE COMUNIDADE: ' + code + ' ===\n');
     });
 
+    client.on('qr', (qr) => {
+        console.log('[ponte] QR gerado (aguardando código de pareamento ou leitura).');
+    });
+
     client.on('ready', () => {
         console.log('🌉 [ponte] Ponte Automática de Comunidades Online!');
     });
@@ -188,7 +207,6 @@ function iniciarPonteComunidade() {
             const chat = await wmsg.getChat();
             if (!chat.isGroup) return;
 
-            // Atua AUTOMATICAMENTE em qualquer subgrupo de Comunidade (atual ou novo)
             if (!ehSubgrupoDeComunidade(chat)) return;
 
             const msgId = wmsg.id?.id || wmsg.id?._serialized;
@@ -219,20 +237,20 @@ function iniciarPonteComunidade() {
             const mencoes = (wmsg.mentionedIds || []).map(m => m.replace('@c.us', '@s.whatsapp.net'));
 
             const msgAdaptada = {
-                key: {
-                    remoteJid: from,
-                    fromMe: wmsg.fromMe,
-                    id: wmsg.id._serialized,
-                    participant: sender
-                },
-                pushName: wmsg._data?.notifyName || sender.split('@')[0],
-                message: {
-                    conversation: body,
-                    extendedTextMessage: {
-                        text: body,
-                        contextInfo: {
-                            mentionedJid: mencoes,
-                            participant: quotedMsg ? (quotedMsg.author || quotedMsg.from).replace('@c.us', '@s.whatsapp.net') : undefined,
+key: {
+remoteJid: from,
+fromMe: wmsg.fromMe,
+id: wmsg.id._serialized,
+participant: sender
+},
+pushName: wmsg._data?.notifyName || sender.split('@')[0],
+message: {
+conversation: body,
+extendedTextMessage: {
+text: body,
+contextInfo: {
+mentionedJid: mencoes,
+participant: quotedMsg ? (quotedMsg.author || quotedMsg.from).replace('@c.us', '@s.whatsapp.net') : undefined,
 stanzaId: quotedMsg ? quotedMsg.id._serialized : undefined,
 quotedMessage: quotedMsg ? { conversation: quotedMsg.body || '' } : undefined
 }
@@ -249,4 +267,7 @@ console.log('[ponte] erro ao processar msg:', e.message);
 });
 client.initialize().catch(e => console.log('[ponte] erro ao iniciar:', e.message));
 }
+// Aguarda 15 segundos para o bot principal iniciar antes de abrir a ponte
+setTimeout(() => {
 iniciarPonteComunidade();
+}, 15000);

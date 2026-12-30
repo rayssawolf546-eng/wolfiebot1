@@ -13,17 +13,15 @@ const cacheMensagensWweb = new Map();
 
 if (!global.wolfiePonteIds) global.wolfiePonteIds = new Set();
 
-// Evita que erros internos do Puppeteer/whatsapp-web.js derrubem o bot principal
 process.on('unhandledRejection', (err) => {
     const msg = String(err?.message || err || '');
     if (msg.includes('requestPairingCode') || msg.includes('ExecutionContext') || msg.includes('t: t')) {
-        console.log('[ponte] aviso: pareamento da ponte aguardando liberação do WhatsApp (rate-limit).');
+        console.log('[ponte] aviso: pareamento da ponte aguardando liberação do WhatsApp.');
         return;
     }
     console.log('[unhandledRejection]', msg);
 });
 
-// Localiza o navegador real instalado na imagem do Playwright
 function encontrarChromium() {
     const pastasPw = ['/ms-playwright', '/root/.cache/ms-playwright'];
     for (const basePw of pastasPw) {
@@ -48,7 +46,6 @@ function encontrarChromium() {
     return undefined;
 }
 
-// Verifica se o grupo pertence a alguma Comunidade (subgrupo)
 function ehSubgrupoDeComunidade(chat) {
     if (!chat || !chat.isGroup) return false;
     const meta = chat.groupMetadata || chat._data?.groupMetadata || chat._data || {};
@@ -60,7 +57,6 @@ function ehSubgrupoDeComunidade(chat) {
     );
 }
 
-// Adapta o cliente do whatsapp-web.js para funcionar com o comandos.js
 function criarSockAdaptado(client) {
     return {
         user: {
@@ -156,17 +152,10 @@ function iniciarPonteComunidade() {
     console.log('[ponte] Chromium detectado em:', chromeBin || 'padrão');
 
     const pastaSessaoPonte = path.join(__dirname, 'cookies', 'sessao_ponte_wweb');
-    const jaTemSessao = fs.existsSync(path.join(pastaSessaoPonte, 'session'));
 
     const client = new Client({
         authStrategy: new LocalAuth({
             dataPath: pastaSessaoPonte
-        }),
-        ...(jaTemSessao ? {} : {
-            pairWithPhoneNumber: {
-                phoneNumber: NUMERO_BOT,
-                showNotification: true
-            }
         }),
         puppeteer: {
             executablePath: chromeBin,
@@ -185,13 +174,22 @@ function iniciarPonteComunidade() {
     });
 
     const sockAdaptado = criarSockAdaptado(client);
+    let pediuCodigoPonte = false;
 
     client.on('code', (code) => {
         console.log('\n=== CODIGO PONTE COMUNIDADE: ' + code + ' ===\n');
     });
 
-    client.on('qr', (qr) => {
-        console.log('[ponte] QR gerado (aguardando código de pareamento ou leitura).');
+    client.on('qr', async () => {
+        if (pediuCodigoPonte) return;
+        pediuCodigoPonte = true;
+        console.log('[ponte] Solicitando código de pareamento para', NUMERO_BOT, '...');
+        try {
+            const code = await client.requestPairingCode(NUMERO_BOT, true);
+            console.log('\n=== CODIGO PONTE COMUNIDADE: ' + code + ' ===\n');
+        } catch (e) {
+            console.log('[ponte] erro ao pedir código:', e.message || e);
+        }
     });
 
     client.on('ready', () => {
@@ -237,10 +235,10 @@ function iniciarPonteComunidade() {
             const mencoes = (wmsg.mentionedIds || []).map(m => m.replace('@c.us', '@s.whatsapp.net'));
 
             const msgAdaptada = {
-key: {
-remoteJid: from,
-fromMe: wmsg.fromMe,
-id: wmsg.id._serialized,
+                key: {
+                    remoteJid: from,
+                    fromMe: wmsg.fromMe,
+                    id: wmsg.id._serialized,
 participant: sender
 },
 pushName: wmsg._data?.notifyName || sender.split('@')[0],
@@ -267,7 +265,6 @@ console.log('[ponte] erro ao processar msg:', e.message);
 });
 client.initialize().catch(e => console.log('[ponte] erro ao iniciar:', e.message));
 }
-// Aguarda 15 segundos para o bot principal iniciar antes de abrir a ponte
 setTimeout(() => {
 iniciarPonteComunidade();
 }, 15000);

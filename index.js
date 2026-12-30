@@ -234,11 +234,18 @@ async function iniciarWolfieBot() {
             const from = msg.key.remoteJid;
             if (!from || from === 'status@broadcast') continue;
 
-            const body = msg.message.conversation
-                || msg.message.extendedTextMessage?.text
-                || msg.message.imageMessage?.caption
-                || msg.message.videoMessage?.caption
+                        const realMsg = msg.message?.ephemeralMessage?.message
+                || msg.message?.viewOnceMessage?.message
+                || msg.message?.viewOnceMessageV2?.message
+                || msg.message?.deviceSentMessage?.message
+                || msg.message;
+
+            const body = realMsg?.conversation
+                || realMsg?.extendedTextMessage?.text
+                || realMsg?.imageMessage?.caption
+                || realMsg?.videoMessage?.caption
                 || '';
+
 
             const cfg = getChatConfig(from);
 

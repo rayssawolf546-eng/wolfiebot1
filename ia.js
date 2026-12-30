@@ -1,8 +1,11 @@
+
+
+
 const axios = require('axios');
 
 const CHAVE = process.env.INFERWAY_API_KEY || '';
 
-const MODELO = 'inferway/qwen3.8-27b-uncensored';
+const MODELO = 'qwen/qwen4-35b-a3b-uncensored';
 
 const endpoint = 'https://api.inferway.ai/v1/chat/completions';
 

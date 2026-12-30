@@ -25,22 +25,29 @@ const PREFIXO = '/';
 const NUMERO_DONA = '5517991840116@s.whatsapp.net';
 const NUMERO_BOT = process.env.NUMERO_BOT || '';
 const cacheMensagens = new Map();
+const cacheGrupos = new Map();
 const historicoChavesChat = new Map();
 const UPLOAD_TIMEOUT = 120000;
 let pediuCodigo = false;
 
+// Desembrulha qualquer camada de mensagem (temporária, visualização única, enviada pelo celular, etc.)
 function extrairTextoMensagem(message) {
     if (!message) return '';
-    const realMsg = message.ephemeralMessage?.message
-        || message.viewOnceMessage?.message
-        || message.viewOnceMessageV2?.message
-        || message.deviceSentMessage?.message
-        || message;
+    let atual = message;
+    for (let i = 0; i < 5; i++) {
+        if (atual?.ephemeralMessage?.message) { atual = atual.ephemeralMessage.message; continue; }
+        if (atual?.viewOnceMessage?.message) { atual = atual.viewOnceMessage.message; continue; }
+        if (atual?.viewOnceMessageV2?.message) { atual = atual.viewOnceMessageV2.message; continue; }
+        if (atual?.viewOnceMessageV2Extension?.message) { atual = atual.viewOnceMessageV2Extension.message; continue; }
+        if (atual?.deviceSentMessage?.message) { atual = atual.deviceSentMessage.message; continue; }
+        if (atual?.documentWithCaptionMessage?.message) { atual = atual.documentWithCaptionMessage.message; continue; }
+        break;
+    }
 
-    return realMsg?.conversation
-        || realMsg?.extendedTextMessage?.text
-        || realMsg?.imageMessage?.caption
-        || realMsg?.videoMessage?.caption
+    return atual?.conversation
+        || atual?.extendedTextMessage?.text
+        || atual?.imageMessage?.caption
+        || atual?.videoMessage?.caption
         || '';
 }
 
@@ -71,6 +78,7 @@ async function iniciarWolfieBot() {
         syncFullHistory: true,
         markOnlineOnConnect: true,
         generateHighQualityLinkPreview: false,
+        cachedGroupMetadata: async (jid) => cacheGrupos.get(jid),
         getMessage: async (key) => {
             const salva = cacheMensagens.get(key.id);
             return salva ? { conversation: salva.texto } : { conversation: '' };
@@ -141,11 +149,16 @@ async function iniciarWolfieBot() {
 
             const sincronizarGrupos = () => {
                 sock.groupFetchAllParticipating()
-                    .then((grupos) => console.log('[grupos] sincronizados:', Object.keys(grupos).length))
-                    .catch(() => {});
+                    .then((grupos) => {
+                        for (const [id, meta] of Object.entries(grupos)) {
+                            cacheGrupos.set(id, meta);
+                        }
+                        console.log('[grupos] sincronizados e cacheados:', Object.keys(grupos).length);
+                    })
+                    .catch((e) => console.log('[grupos] erro sync:', e.message));
             };
             sincronizarGrupos();
-            setInterval(sincronizarGrupos, 10 * 60 * 1000);
+            setInterval(sincronizarGrupos, 5 * 60 * 1000);
 
             setInterval(() => verificarAniversarios(sock), 60 * 60 * 1000);
             setTimeout(() => verificarAniversarios(sock), 10000);
@@ -178,7 +191,19 @@ async function iniciarWolfieBot() {
     sock.ev.on('groups.upsert', async (novosGrupos) => {
         for (const g of novosGrupos) {
             console.log('[grupos] entrou em novo grupo:', g.subject || g.id);
-            try { await sock.groupMetadata(g.id); } catch {}
+            cacheGrupos.set(g.id, g);
+            try {
+                const meta = await sock.groupMetadata(g.id);
+                cacheGrupos.set(g.id, meta);
+            } catch {}
+        }
+    });
+
+    sock.ev.on('groups.update', (updates) => {
+        for (const u of updates) {
+            if (u.id && cacheGrupos.has(u.id)) {
+                cacheGrupos.set(u.id, { ...cacheGrupos.get(u.id), ...u });
+            }
         }
     });
 
@@ -187,6 +212,7 @@ async function iniciarWolfieBot() {
             const cfg = getChatConfig(evento.id);
             if (!cfg.bot) return;
             const metadata = await sock.groupMetadata(evento.id);
+            cacheGrupos.set(evento.id, metadata);
             const fotoEntrada = path.join(__dirname, 'midia', 'bemvindo.jpg');
             const fotoSaida = path.join(__dirname, 'midia', 'saiu.jpg');
 
@@ -200,26 +226,26 @@ async function iniciarWolfieBot() {
                     if (cfg.blacklist.includes(numLimpo) || cfg.blacklist.includes(participante)) {
                         await sock.sendMessage(evento.id, { text: '⛔ *BLACKLIST:* ' + userTag + ' está na lista negra e foi removido(a) automaticamente!', mentions: [participante] });
                         await sock.groupParticipantsUpdate(evento.id, [participante], 'remove');
-                        continue;
-                    }
-                    if (cfg.boasvindas) {
-                        const texto = cfg.msgBoasVindas.replace(/{user}/gi, userTag).replace(/{grupo}/gi, metadata.subject);
-                        if (fs.existsSync(fotoEntrada)) {
-                            try {
-                                await sock.sendMessage(evento.id, { image: fs.readFileSync(fotoEntrada), caption: texto, mentions: [participante] }, { mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
-                            } catch (e) {
-                                console.log('[boasvindas] upload falhou, enviando texto:', e.message);
-                                await sock.sendMessage(evento.id, { text: texto, mentions: [participante] });
-                            }
-                        } else {
-                            await sock.sendMessage(evento.id, { text: texto, mentions: [participante] });
-                        }
-                    }
-                } else if (evento.action === 'remove' && cfg.saida) {
-                    const texto = cfg.msgSaida.replace(/{user}/gi, userTag).replace(/{grupo}/gi, metadata.subject);
-                    const imgUsar = fs.existsSync(fotoSaida) ? fotoSaida : (fs.existsSync(fotoEntrada) ? fotoEntrada : null);
-                    if (imgUsar) {
-                        try {
+continue;
+}
+if (cfg.boasvindas) {
+const texto = cfg.msgBoasVindas.replace(/{user}/gi, userTag).replace(/{grupo}/gi, metadata.subject);
+if (fs.existsSync(fotoEntrada)) {
+try {
+await sock.sendMessage(evento.id, { image: fs.readFileSync(fotoEntrada), caption: texto, mentions: [participante] }, { mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
+} catch (e) {
+console.log('[boasvindas] upload falhou, enviando texto:', e.message);
+await sock.sendMessage(evento.id, { text: texto, mentions: [participante] });
+}
+} else {
+await sock.sendMessage(evento.id, { text: texto, mentions: [participante] });
+}
+}
+} else if (evento.action === 'remove' && cfg.saida) {
+const texto = cfg.msgSaida.replace(/{user}/gi, userTag).replace(/{grupo}/gi, metadata.subject);
+const imgUsar = fs.existsSync(fotoSaida) ? fotoSaida : (fs.existsSync(fotoEntrada) ? fotoEntrada : null);
+if (imgUsar) {
+try {
 await sock.sendMessage(evento.id, { image: fs.readFileSync(imgUsar), caption: texto, mentions: [participante] }, { mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
 } catch (e) {
 console.log('[saida] upload falhou, enviando texto:', e.message);
@@ -262,18 +288,19 @@ console.log('Erro messages.update:', e.message);
 }
 });
 sock.ev.on('messages.upsert', async ({ messages, type }) => {
-if (type !== 'notify' && type !== 'append') return;
 for (const msg of messages) {
 if (!msg?.message) continue;
 const from = msg.key.remoteJid;
 if (!from || from === 'status@broadcast') continue;
 const body = extrairTextoMensagem(msg.message);
+if (from.endsWith('@g.us')) {
+console.log('[RAW-GRUPO]', from, 'type=' + type, 'fromMe=' + msg.key.fromMe, 'body=' + JSON.stringify(body));
+}
 if (msg.key.fromMe) {
 const ehComando = body.startsWith(PREFIXO);
 const ehJogadaVelha = /^[1-9]$/.test(body.trim());
 const jogoAtivo = temJogoAtivo(from);
 const akiAtivo = temAkinatorAtivo(from);
-console.log('[index] fromMe:', JSON.stringify(body), '| comando:', ehComando, '| velha:', ehJogadaVelha, '| jogo:', jogoAtivo, '| aki:', akiAtivo);
 if (!ehComando && !ehJogadaVelha && !jogoAtivo && !akiAtivo) continue;
 }
 try {

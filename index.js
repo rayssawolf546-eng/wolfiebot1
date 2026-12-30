@@ -63,11 +63,17 @@ async function iniciarWolfieBot() {
 
     const sock = makeWASocket({
         version,
-        logger: pino({ level: 'silent' }),
+        logger: pino({ level: 'error' }),
         auth: state,
-        browser: Browsers.ubuntu('Chrome'),
+        browser: Browsers.macOS('Desktop'),
         printQRInTerminal: false,
-        syncFullHistory: true
+        syncFullHistory: true,
+        markOnlineOnConnect: true,
+        generateHighQualityLinkPreview: false,
+        getMessage: async (key) => {
+            const salva = cacheMensagens.get(key.id);
+            return salva ? { conversation: salva.texto } : { conversation: '' };
+        }
     });
 
     if (!sock.authState.creds.registered && !pediuCodigo) {
@@ -212,10 +218,10 @@ async function iniciarWolfieBot() {
                         try {
                             await sock.sendMessage(evento.id, { image: fs.readFileSync(imgUsar), caption: texto, mentions: [participante] }, { mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
                         } catch (e) {
-                            console.log('[saida] upload falhou, enviando texto:', e.message);
-                            await sock.sendMessage(evento.id, { text: texto, mentions: [participante] });
-                        }
-                    } else {
+console.log('[saida] upload falhou, enviando texto:', e.message);
+await sock.sendMessage(evento.id, { text: texto, mentions: [participante] });
+}
+} else {
 await sock.sendMessage(evento.id, { text: texto, mentions: [participante] });
 }
 }

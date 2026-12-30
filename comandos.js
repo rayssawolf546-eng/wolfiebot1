@@ -1564,13 +1564,12 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
             break;
         }
 
-          case 'pinterest': {
+        case 'pinterest': {
             const tema = args.join(' ');
             if (!tema) return responder('❌ Digite o tema. Ex: */pinterest kiara rei leão*');
             await responder('🔎 Buscando imagens...');
             try {
-                // Busca direta via Bing Imagens (sem abrir navegador, rápido e não bloqueia no Railway)
-                const urlBusca = 'https://bing.com' + encodeURIComponent(tema) + '&first=1&count=15&qft=+filterui:imagesize-medium';
+                const urlBusca = 'https://' + 'https://bing.com' + encodeURIComponent(tema) + '&first=1&count=15&qft=+filterui:imagesize-medium';
                 const { data: html } = await axios.get(urlBusca, {
                     headers: {
                         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
@@ -1582,7 +1581,7 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
                 const urls = [];
                 const regex = /murl&quot;:&quot;(https?:\/\/[^&]+?)&quot;/g;
                 let match;
-                while ((match = regex.exec(html)) !== null && urls.length < 5) {
+                while ((match = regex.exec(html)) !== null && urls.length < 6) {
                     const imgUrl = match[1];
                     if (!imgUrl.includes('bing.com') && !urls.includes(imgUrl)) {
                         urls.push(imgUrl);
@@ -1593,12 +1592,21 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
                     return responder('❌ Nenhuma imagem encontrada para "' + tema + '".');
                 }
 
+                const total = urls.length;
                 let enviadas = 0;
-                for (let i = 0; i < urls.length; i++) {
+
+                for (let i = 0; i < total; i++) {
                     try {
+                        const legendaEstilosa =
+                            `╭━━━〔 📌 𝐏𝐈𝐍𝐓𝐄𝐑𝐄𝐒𝐓 〕━━━╮\n` +
+                            `│ ✦ 𝑻𝒆𝒎𝒂: *${tema}*\n` +
+                            `│ ◈ 𝑰𝒎𝒂𝒈𝒆𝒎: *${enviadas + 1}/${total}*\n` +
+                            `╰━━━━━━━━━━━━━━━━━━━╯\n` +
+                            `        🌙 𝑊𝑜𝑙𝑓𝑖𝑒 𝐺𝑎𝑙𝑙𝑒𝑟𝑦`;
+
                         await sock.sendMessage(from, {
                             image: { url: urls[i] },
-                            caption: `📌 *${tema}*\n📸 Foto ${enviadas + 1}`
+                            caption: legendaEstilosa
                         }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
                         enviadas++;
                     } catch {}
@@ -1613,6 +1621,7 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
             }
             break;
         }
+
 
 
         case 'ttp': {

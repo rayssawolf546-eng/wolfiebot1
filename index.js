@@ -29,7 +29,6 @@ const historicoChavesChat = new Map();
 const UPLOAD_TIMEOUT = 120000;
 let pediuCodigo = false;
 
-// Extrai texto mesmo em mensagens temporárias ou enviadas pelo próprio celular
 function extrairTextoMensagem(message) {
     if (!message) return '';
     const realMsg = message.ephemeralMessage?.message
@@ -45,7 +44,6 @@ function extrairTextoMensagem(message) {
         || '';
 }
 
-// Servidor HTTP fictício para o Render/Railway detectar porta
 const PORT = 8080;
 http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/plain' });
@@ -54,7 +52,6 @@ http.createServer((req, res) => {
     console.log('HTTP dummy server on port ' + PORT);
 });
 
-// Garante permissão de execução do yt-dlp no Linux
 const ytdlpPath = path.join(__dirname, 'yt-dlp');
 if (fs.existsSync(ytdlpPath)) {
     try { fs.chmodSync(ytdlpPath, 0o755); } catch {}
@@ -91,7 +88,6 @@ async function iniciarWolfieBot() {
 
     sock.ev.on('creds.update', saveCreds);
 
-    // 🔑 Recria os agendamentos salvos ao iniciar
     try {
         const agendamentos = extras.getTodosAgendamentos ? extras.getTodosAgendamentos() : {};
         for (const [tipo, chats] of Object.entries(agendamentos)) {
@@ -134,7 +130,6 @@ async function iniciarWolfieBot() {
             setInterval(() => verificarAniversarios(sock), 60 * 60 * 1000);
             setTimeout(() => verificarAniversarios(sock), 10000);
 
-            // 🔑 Reconecta todas as instâncias salvas
             try {
                 const { reconectarTodas } = require('./instancias');
                 reconectarTodas().catch(e => console.log('[instancias] erro:', e.message));
@@ -142,7 +137,6 @@ async function iniciarWolfieBot() {
                 console.log('[instancias] módulo não encontrado:', e.message);
             }
 
-            // 🔑 Verifica aluguéis expirados a cada 6 horas
             setInterval(() => {
                 try {
                     const expirados = aluguel.verificarExpirados();
@@ -214,13 +208,13 @@ async function iniciarWolfieBot() {
         }
     });
 
-sock.ev.on('messages.update', async (updates) => {
-for (const update of updates) {
-try {
-const from = update.key.remoteJid;
-if (!from) continue;
-const cfg = getChatConfig(from);
-if (!cfg.bot || !cfg.antieditar) continue;
+    sock.ev.on('messages.update', async (updates) => {
+        for (const update of updates) {
+            try {
+                const from = update.key.remoteJid;
+                if (!from) continue;
+                const cfg = getChatConfig(from);
+                if (!cfg.bot || !cfg.antieditar) continue;
 const msgEditada = update.update?.message?.editedMessage?.message;
 if (msgEditada) {
 const chave = update.key.id;

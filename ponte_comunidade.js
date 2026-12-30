@@ -13,22 +13,28 @@ const cacheMensagensWweb = new Map();
 
 if (!global.wolfiePonteIds) global.wolfiePonteIds = new Set();
 
-// Localiza automaticamente o Chromium instalado no servidor (Playwright ou Linux)
+// Localiza o navegador real instalado na imagem do Playwright
 function encontrarChromium() {
-    const caminhos = ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'];
-    for (const c of caminhos) {
-        if (fs.existsSync(c)) return c;
-    }
-    try {
-        const basePw = '/ms-playwright';
-        if (fs.existsSync(basePw)) {
-            const dirs = fs.readdirSync(basePw).filter(d => d.startsWith('chromium'));
-            for (const dir of dirs) {
-                const binLinux = path.join(basePw, dir, 'chrome-linux', 'chrome');
-                if (fs.existsSync(binLinux)) return binLinux;
+    const pastasPw = ['/ms-playwright', '/root/.cache/ms-playwright'];
+    for (const basePw of pastasPw) {
+        try {
+            if (fs.existsSync(basePw)) {
+                const dirs = fs.readdirSync(basePw).filter(d => d.startsWith('chromium'));
+                for (const dir of dirs) {
+                    const candidatos = [
+                        path.join(basePw, dir, 'chrome-linux', 'chrome'),
+                        path.join(basePw, dir, 'chrome-linux64', 'chrome'),
+                        path.join(basePw, dir, 'chrome-headless-shell-linux64', 'chrome-headless-shell')
+                    ];
+                    for (const bin of candidatos) {
+                        if (fs.existsSync(bin)) return bin;
+                    }
+                }
             }
-        }
-    } catch {}
+        } catch {}
+    }
+
+    if (fs.existsSync('/usr/bin/google-chrome')) return '/usr/bin/google-chrome';
     return undefined;
 }
 
@@ -227,13 +233,12 @@ function iniciarPonteComunidade() {
                         contextInfo: {
                             mentionedJid: mencoes,
                             participant: quotedMsg ? (quotedMsg.author || quotedMsg.from).replace('@c.us', '@s.whatsapp.net') : undefined,
-                            stanzaId: quotedMsg ? quotedMsg.id._serialized : undefined,
-                            quotedMessage: quotedMsg ? { conversation: quotedMsg.body || '' } : undefined
-                        }
-                    }
-                }
-            };
-
+stanzaId: quotedMsg ? quotedMsg.id._serialized : undefined,
+quotedMessage: quotedMsg ? { conversation: quotedMsg.body || '' } : undefined
+}
+}
+}
+};
 console.log('[PONTE-COMUNIDADE]', chat.name, '|', sender, ':', JSON.stringify(body));
 if (typeof comandos.processarMensagem === 'function') {
 await comandos.processarMensagem(sockAdaptado, msgAdaptada, body, from, true, sender, PREFIXO, historicoChavesChat);

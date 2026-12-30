@@ -66,7 +66,8 @@ async function iniciarWolfieBot() {
         logger: pino({ level: 'silent' }),
         auth: state,
         browser: Browsers.ubuntu('Chrome'),
-        printQRInTerminal: false
+        printQRInTerminal: false,
+        syncFullHistory: true
     });
 
     if (!sock.authState.creds.registered && !pediuCodigo) {
@@ -127,6 +128,15 @@ async function iniciarWolfieBot() {
         } else if (connection === 'open') {
             pediuCodigo = false;
             console.log('🐺 Wolfie Bot v4 (Por Chat) Online!');
+
+            const sincronizarGrupos = () => {
+                sock.groupFetchAllParticipating()
+                    .then((grupos) => console.log('[grupos] sincronizados:', Object.keys(grupos).length))
+                    .catch(() => {});
+            };
+            sincronizarGrupos();
+            setInterval(sincronizarGrupos, 10 * 60 * 1000);
+
             setInterval(() => verificarAniversarios(sock), 60 * 60 * 1000);
             setTimeout(() => verificarAniversarios(sock), 10000);
 
@@ -152,6 +162,13 @@ async function iniciarWolfieBot() {
                     console.log('[aluguel] erro na verificação:', e.message);
                 }
             }, 6 * 60 * 60 * 1000);
+        }
+    });
+
+    sock.ev.on('groups.upsert', async (novosGrupos) => {
+        for (const g of novosGrupos) {
+            console.log('[grupos] entrou em novo grupo:', g.subject || g.id);
+            try { await sock.groupMetadata(g.id); } catch {}
         }
     });
 
@@ -199,22 +216,21 @@ async function iniciarWolfieBot() {
                             await sock.sendMessage(evento.id, { text: texto, mentions: [participante] });
                         }
                     } else {
-                        await sock.sendMessage(evento.id, { text: texto, mentions: [participante] });
-                    }
-                }
-            }
-        } catch (e) {
-            console.log('Erro group-participants:', e.message);
-        }
-    });
-
-    sock.ev.on('messages.update', async (updates) => {
-        for (const update of updates) {
-            try {
-                const from = update.key.remoteJid;
-                if (!from) continue;
-                const cfg = getChatConfig(from);
-                if (!cfg.bot || !cfg.antieditar) continue;
+await sock.sendMessage(evento.id, { text: texto, mentions: [participante] });
+}
+}
+}
+} catch (e) {
+console.log('Erro group-participants:', e.message);
+}
+});
+sock.ev.on('messages.update', async (updates) => {
+for (const update of updates) {
+try {
+const from = update.key.remoteJid;
+if (!from) continue;
+const cfg = getChatConfig(from);
+if (!cfg.bot || !cfg.antieditar) continue;
 const msgEditada = update.update?.message?.editedMessage?.message;
 if (msgEditada) {
 const chave = update.key.id;

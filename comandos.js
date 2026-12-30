@@ -1202,13 +1202,83 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
             await responder('📊 A chance de ' + args.join(' ') + ' é de ' + Math.floor(Math.random() * 101) + '%!');
             break;
 
-        case 'ship': {
+            case 'ship': {
             if (!cfg.brincadeiras) return responder('🚫 As brincadeiras estão desligadas! Use /brincadeirason.');
-            const m = msg.message.extendedTextMessage?.contextInfo?.mentionedJid || [];
-            if (m.length < 2) return responder('❌ Marque duas pessoas!');
-            await responder('💘 Compatibilidade entre @' + normalizarId(m[0]) + ' e @' + normalizarId(m[1]) + ': ' + Math.floor(Math.random() * 101) + '%', [m[0], m[1]]);
+            const m = [...(msg.message.extendedTextMessage?.contextInfo?.mentionedJid || [])];
+            const citado = msg.message.extendedTextMessage?.contextInfo?.participant;
+            if (citado && !m.includes(citado)) m.unshift(citado);
+            if (m.length < 2) return responder('❌ Marque duas pessoas (ou responda alguém e marque outra)!');
+
+            const pct = Math.floor(Math.random() * 101);
+            const cheios = Math.round(pct / 10);
+            const barra = '❤️'.repeat(cheios) + '🖤'.repeat(10 - cheios);
+            const sortear = (lista) => lista[Math.floor(Math.random() * lista.length)];
+
+            let frase = '';
+            if (pct === 0) {
+                frase = sortear([
+                    '💀 0%... Mais fácil uma vaca voar do que vocês dois ficarem juntos. Desiste!',
+                    '🚫 Nem o cupido bêbado, cego e de mau humor juntaria vocês dois.',
+                    '⚰️ 0% de chance. Se chegarem perto o universo dá tela azul.'
+                ]);
+            } else if (pct <= 15) {
+                frase = sortear([
+                    '😬 Se fosse você nem tentava, amigo(a)... vai passar vergonha no débito e no crédito.',
+                    '🤡 Nem com reza braba, simpatia e macumba isso aí vai pra frente.',
+                    '📉 A chance disso dar certo é menor que a bateria do meu celular em 1%. Corre!',
+                    '🪦 Melhor fingir que nunca nem se viram na vida, pelo bem da humanidade.'
+                ]);
+            } else if (pct <= 35) {
+                frase = sortear([
+                    '🫠 Olha... até água e óleo se misturam mais fácil que vocês dois.',
+                    '🚑 Só rola se for por falta de opção e olhe lá... melhor deixar quieto.',
+                    '😅 Como amigos vocês já dão trabalho, imagina namorando. Deus me livre!',
+                    '🎭 Um quer, o outro finge que não vê. Clássico.'
+                ]);
+            } else if (pct <= 55) {
+                frase = sortear([
+                    '🤔 Meio termo! Se os dois estiverem bem carentes num domingo à noite, talvez role.',
+                    '⚖️ 50% amor, 50% vontade de mandar tomar no meio do... enfim, vai da coragem.',
+                    '🎲 É na base do "vai que cola". Se der ruim, a culpa não é minha.',
+                    '🍻 Com umas três latinhas na cabeça essa porcentagem sobe pra 90%.'
+                ]);
+            } else if (pct <= 75) {
+                frase = sortear([
+                    '😏 Opa! Já dá pra parar de se fazer de difícil e chamar pra sair logo.',
+                    '👀 Tem clima aí, hein... só não vai estragar tudo mandando "oi sumido(a)".',
+                    '🔥 A química tá batendo! Só falta coragem porque vergonha na cara já não tem.',
+                    '💬 Se continuarem nesse papinho mole, o grupo inteiro vai shippar até assumirem.'
+                ]);
+            } else if (pct <= 90) {
+                frase = sortear([
+                    '🚨 Casalzão da porra! Já podem parar de fingir que é só amizade.',
+                    '🔥 A sintonia tá absurda! Só falta assumir pro grupo parar de fofocar.',
+                    '💘 Se não ficarem juntos depois dessa, eu mesmo bano os dois do grupo.',
+                    '😈 O clima tá tão quente que até o bot ficou sem graça aqui.'
+                ]);
+            } else {
+                frase = sortear([
+                    '💍 ALMAS GÊMEAS! Usem */casar* agora mesmo antes que eu perca a paciência!',
+                    '💒 Já pode encomendar o buffet e chamar o grupo todo pro casamento! Perfeitos!',
+                    '👑 100% compatíveis! Se der errado entre vocês, ninguém mais no mundo presta.',
+                    '🔥 Casamento marcado! O próximo passo é usar */casar* e parar de enrolar.'
+                ]);
+            }
+
+            const textoShip =
+                `╭━━━〔 💘 𝐒𝐇𝐈𝐏𝐏𝐀𝐍𝐃𝐎 〕━━━╮\n` +
+                `│ 👤 @${normalizarId(m[0])}\n` +
+                `│ 👤 @${normalizarId(m[1])}\n` +
+                `│\n` +
+                `│ 📊 𝑪𝒐𝒎𝒑𝒂𝒕𝒊𝒃𝒊𝒍𝒊𝒅𝒂𝒅𝒆: *${pct}%*\n` +
+                `│ ${barra}\n` +
+                `╰━━━━━━━━━━━━━━━━━━━╯\n\n` +
+                `💬 ${frase}`;
+
+            await responder(textoShip, [m[0], m[1]]);
             break;
         }
+
 
         case 'tapa':
         case 'abraco':

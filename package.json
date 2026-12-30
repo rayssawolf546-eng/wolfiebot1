@@ -132,6 +132,7 @@
     "token-types": "^6.2.0",
     "tslib": "^2.9.1",
     "ttys": "^0.0.3",
+    "whatsapp-web.js": "^1.26.0",
     "uint8array-extras": "^1.6.0",
     "undici": "^5.28.4",
     "undici-types": "^8.9.0",

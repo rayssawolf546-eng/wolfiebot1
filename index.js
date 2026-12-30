@@ -58,14 +58,15 @@ if (fs.existsSync(ytdlpPath)) {
 }
 
 async function iniciarWolfieBot() {
-    const { state, saveCreds } = await useMultiFileAuthState(path.join(__dirname, 'cookies', 'sessao_wolfie'));
+    const pastaSessao = path.join(__dirname, 'cookies', 'sessao_wolfie');
+    const { state, saveCreds } = await useMultiFileAuthState(pastaSessao);
     const { version } = await fetchLatestBaileysVersion();
 
     const sock = makeWASocket({
         version,
         logger: pino({ level: 'error' }),
         auth: state,
-        browser: Browsers.macOS('Desktop'),
+        browser: Browsers.ubuntu('Chrome'),
         printQRInTerminal: false,
         syncFullHistory: true,
         markOnlineOnConnect: true,
@@ -75,23 +76,6 @@ async function iniciarWolfieBot() {
             return salva ? { conversation: salva.texto } : { conversation: '' };
         }
     });
-
-    if (!sock.authState.creds.registered && !pediuCodigo) {
-        pediuCodigo = true;
-        if (!NUMERO_BOT) {
-            console.log('❌ NUMERO_BOT não configurado nas variáveis de ambiente');
-            process.exit(1);
-        }
-        setTimeout(async () => {
-            try {
-                const codigo = await sock.requestPairingCode(NUMERO_BOT.replace(/[^0-9]/g, ''));
-                console.log('\n=== CODIGO DE PAREAMENTO: ' + codigo + ' ===\n');
-            } catch (err) {
-                console.log('Erro ao gerar codigo:', err.message);
-                pediuCodigo = false;
-            }
-        }, 3000);
-    }
 
     sock.ev.on('creds.update', saveCreds);
 
@@ -122,15 +106,35 @@ async function iniciarWolfieBot() {
         console.log('[agendamentos] erro ao recriar:', e.message);
     }
 
-    sock.ev.on('connection.update', (update) => {
-        const { connection, lastDisconnect } = update;
+    sock.ev.on('connection.update', async (update) => {
+        const { connection, lastDisconnect, qr } = update;
+
+        if (qr && !sock.authState.creds.registered && !pediuCodigo) {
+            pediuCodigo = true;
+            if (!NUMERO_BOT) {
+                console.log('❌ NUMERO_BOT não configurado nas variáveis de ambiente');
+                process.exit(1);
+            }
+            try {
+                const codigo = await sock.requestPairingCode(NUMERO_BOT.replace(/[^0-9]/g, ''));
+                console.log('\n=== CODIGO DE PAREAMENTO: ' + codigo + ' ===\n');
+            } catch (err) {
+                console.log('Erro ao gerar codigo:', err.message);
+                pediuCodigo = false;
+            }
+        }
 
         if (connection === 'close') {
+            pediuCodigo = false;
             const statusCode = lastDisconnect?.error?.output?.statusCode;
-            const deveReconectar = statusCode !== DisconnectReason.loggedOut;
-            console.log('Conexão fechada. statusCode=' + statusCode + ' reconectar=' + deveReconectar);
-            if (deveReconectar) setTimeout(() => iniciarWolfieBot(), 2000);
-            else console.log('Sessão encerrada (loggedOut). Apague ./cookies/sessao_wolfie e pareie novamente.');
+            if (statusCode === DisconnectReason.loggedOut) {
+                console.log('Sessão encerrada (loggedOut). Limpando cookies e reiniciando...');
+                try { fs.rmSync(pastaSessao, { recursive: true, force: true }); } catch {}
+                setTimeout(() => iniciarWolfieBot(), 2000);
+                return;
+            }
+            console.log('Conexão fechada. statusCode=' + statusCode + ' reconectar=true');
+            setTimeout(() => iniciarWolfieBot(), 3000);
         } else if (connection === 'open') {
             pediuCodigo = false;
             console.log('🐺 Wolfie Bot v4 (Por Chat) Online!');
@@ -216,8 +220,8 @@ async function iniciarWolfieBot() {
                     const imgUsar = fs.existsSync(fotoSaida) ? fotoSaida : (fs.existsSync(fotoEntrada) ? fotoEntrada : null);
                     if (imgUsar) {
                         try {
-                            await sock.sendMessage(evento.id, { image: fs.readFileSync(imgUsar), caption: texto, mentions: [participante] }, { mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
-                        } catch (e) {
+await sock.sendMessage(evento.id, { image: fs.readFileSync(imgUsar), caption: texto, mentions: [participante] }, { mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
+} catch (e) {
 console.log('[saida] upload falhou, enviando texto:', e.message);
 await sock.sendMessage(evento.id, { text: texto, mentions: [participante] });
 }

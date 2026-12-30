@@ -13,6 +13,21 @@ const PASTA_COOKIES = path.join(__dirname, 'cookies');
 const PREFIXO = '/';
 const UPLOAD_TIMEOUT = 120000;
 
+function extrairTextoMensagem(message) {
+    if (!message) return '';
+    const realMsg = message.ephemeralMessage?.message
+        || message.viewOnceMessage?.message
+        || message.viewOnceMessageV2?.message
+        || message.deviceSentMessage?.message
+        || message;
+
+    return realMsg?.conversation
+        || realMsg?.extendedTextMessage?.text
+        || realMsg?.imageMessage?.caption
+        || realMsg?.videoMessage?.caption
+        || '';
+}
+
 function registrarEventosInstancia(sock, numCliente) {
     const cacheMensagens = new Map();
     const historicoChavesChat = new Map();
@@ -109,12 +124,7 @@ function registrarEventosInstancia(sock, numCliente) {
             const isGroup = from.endsWith('@g.us');
             const sender = isGroup ? (msg.key.participant || msg.key.remoteJid) : from;
             const cfg = getChatConfig(from);
-
-            const body = msg.message.conversation
-                || msg.message.extendedTextMessage?.text
-                || msg.message.imageMessage?.caption
-                || msg.message.videoMessage?.caption
-                || '';
+            const body = extrairTextoMensagem(msg.message);
 
             if (msg.key.fromMe) {
                 const ehComando = body.startsWith(PREFIXO);
@@ -194,12 +204,11 @@ async function criarSocket(numero) {
             }
 
             if (statusCode === DisconnectReason.connectionReplaced) {
-                console.log('[instancia] connectionReplaced:', numLimpo, '— outra instância assumiu');
-                instancias.delete(numLimpo);
-                return;
-            }
-
-            if (statusCode === DisconnectReason.forbidden || statusCode === DisconnectReason.multideviceMismatch) {
+console.log('[instancia] connectionReplaced:', numLimpo, '— outra instância assumiu');
+instancias.delete(numLimpo);
+return;
+}
+if (statusCode === DisconnectReason.forbidden || statusCode === DisconnectReason.multideviceMismatch) {
 console.log('[instancia] sessão recusada:', numLimpo, statusCode);
 instancias.delete(numLimpo);
 return;
@@ -298,7 +307,7 @@ console.log('[instancias] reconectada:', numLimpo);
 console.log('[instancia] falha ao reconectar', numLimpo, ':', e.message);
 }
 }));
-if (i + LOTE < sessoesClientes.length) {
+if (i + LOTE < pastas.length) {
 await new Promise(r => setTimeout(r, 2000));
 }
 }

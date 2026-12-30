@@ -13,6 +13,25 @@ const cacheMensagensWweb = new Map();
 
 if (!global.wolfiePonteIds) global.wolfiePonteIds = new Set();
 
+// Localiza automaticamente o Chromium instalado no servidor (Playwright ou Linux)
+function encontrarChromium() {
+    const caminhos = ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'];
+    for (const c of caminhos) {
+        if (fs.existsSync(c)) return c;
+    }
+    try {
+        const basePw = '/ms-playwright';
+        if (fs.existsSync(basePw)) {
+            const dirs = fs.readdirSync(basePw).filter(d => d.startsWith('chromium'));
+            for (const dir of dirs) {
+                const binLinux = path.join(basePw, dir, 'chrome-linux', 'chrome');
+                if (fs.existsSync(binLinux)) return binLinux;
+            }
+        }
+    } catch {}
+    return undefined;
+}
+
 // Verifica se o grupo pertence a alguma Comunidade (subgrupo)
 function ehSubgrupoDeComunidade(chat) {
     if (!chat || !chat.isGroup) return false;
@@ -117,6 +136,9 @@ function iniciarPonteComunidade() {
         return;
     }
 
+    const chromeBin = encontrarChromium();
+    console.log('[ponte] Chromium detectado em:', chromeBin || 'padrão');
+
     const client = new Client({
         authStrategy: new LocalAuth({
             dataPath: path.join(__dirname, 'cookies', 'sessao_ponte_wweb')
@@ -126,7 +148,7 @@ function iniciarPonteComunidade() {
             showNotification: true
         },
         puppeteer: {
-            executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || '/usr/bin/chromium',
+            executablePath: chromeBin,
             headless: true,
             args: [
                 '--no-sandbox',
@@ -212,17 +234,14 @@ function iniciarPonteComunidade() {
                 }
             };
 
-            console.log('[PONTE-COMUNIDADE]', chat.name, '|', sender, ':', JSON.stringify(body));
-
-            if (typeof comandos.processarMensagem === 'function') {
-                await comandos.processarMensagem(sockAdaptado, msgAdaptada, body, from, true, sender, PREFIXO, historicoChavesChat);
-            }
-        } catch (e) {
-            console.log('[ponte] erro ao processar msg:', e.message);
-        }
-    });
-
-    client.initialize().catch(e => console.log('[ponte] erro ao iniciar:', e.message));
+console.log('[PONTE-COMUNIDADE]', chat.name, '|', sender, ':', JSON.stringify(body));
+if (typeof comandos.processarMensagem === 'function') {
+await comandos.processarMensagem(sockAdaptado, msgAdaptada, body, from, true, sender, PREFIXO, historicoChavesChat);
 }
-
+} catch (e) {
+console.log('[ponte] erro ao processar msg:', e.message);
+}
+});
+client.initialize().catch(e => console.log('[ponte] erro ao iniciar:', e.message));
+}
 iniciarPonteComunidade();

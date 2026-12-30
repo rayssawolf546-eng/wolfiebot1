@@ -29,6 +29,22 @@ const historicoChavesChat = new Map();
 const UPLOAD_TIMEOUT = 120000;
 let pediuCodigo = false;
 
+// Extrai texto mesmo em mensagens temporárias ou enviadas pelo próprio celular
+function extrairTextoMensagem(message) {
+    if (!message) return '';
+    const realMsg = message.ephemeralMessage?.message
+        || message.viewOnceMessage?.message
+        || message.viewOnceMessageV2?.message
+        || message.deviceSentMessage?.message
+        || message;
+
+    return realMsg?.conversation
+        || realMsg?.extendedTextMessage?.text
+        || realMsg?.imageMessage?.caption
+        || realMsg?.videoMessage?.caption
+        || '';
+}
+
 // Servidor HTTP fictício para o Render/Railway detectar porta
 const PORT = 8080;
 http.createServer((req, res) => {
@@ -198,129 +214,104 @@ async function iniciarWolfieBot() {
         }
     });
 
-    sock.ev.on('messages.update', async (updates) => {
-        for (const update of updates) {
-            try {
-                const from = update.key.remoteJid;
-                if (!from) continue;
-                const cfg = getChatConfig(from);
-                if (!cfg.bot || !cfg.antieditar) continue;
-                const msgEditada = update.update?.message?.editedMessage?.message;
-                if (msgEditada) {
-                    const chave = update.key.id;
-                    const antiga = cacheMensagens.get(chave);
-                    const novoTexto = msgEditada.conversation || msgEditada.extendedTextMessage?.text || '[Mídia]';
-                    if (antiga && antiga.texto !== novoTexto) {
-                        const isGroup = from.endsWith('@g.us');
-                        const autor = update.key.participant || from;
-                        const hora = new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' });
-                        const destino = isGroup ? from : NUMERO_DONA;
-                        const aviso = '✏️ *ANTI-EDITAR DETECTADO*\n👤 *Quem:* @' + autor.split('@')[0] + '\n⏰ *Hora:* ' + hora + '\n📜 *Original:* ' + antiga.texto + '\n📝 *Editada:* ' + novoTexto;
-                        await sock.sendMessage(destino, { text: aviso, mentions: [autor] });
-                        cacheMensagens.set(chave, { ...antiga, texto: novoTexto });
-                    }
-                }
-            } catch (e) {
-                console.log('Erro messages.update:', e.message);
-            }
-        }
-    });
-
-    sock.ev.on('messages.upsert', async ({ messages, type }) => {
-        if (type !== 'notify' && type !== 'append') return;
-
-        for (const msg of messages) {
-            if (!msg?.message) continue;
-            const from = msg.key.remoteJid;
-            if (!from || from === 'status@broadcast') continue;
-
-                        const realMsg = msg.message?.ephemeralMessage?.message
-                || msg.message?.viewOnceMessage?.message
-                || msg.message?.viewOnceMessageV2?.message
-                || msg.message?.deviceSentMessage?.message
-                || msg.message;
-
-            const body = realMsg?.conversation
-                || realMsg?.extendedTextMessage?.text
-                || realMsg?.imageMessage?.caption
-                || realMsg?.videoMessage?.caption
-                || '';
-
-
-            const cfg = getChatConfig(from);
-
-            if (msg.key.fromMe) {
-                const ehComando = body.startsWith(PREFIXO);
-                const ehJogadaVelha = /^[1-9]$/.test(body.trim());
-                const jogoAtivo = temJogoAtivo(from);
-                const akiAtivo = temAkinatorAtivo(from);
-                console.log('[index] fromMe:', JSON.stringify(body), '| comando:', ehComando, '| velha:', ehJogadaVelha, '| jogo:', jogoAtivo, '| aki:', akiAtivo);
-                if (!ehComando && !ehJogadaVelha && !jogoAtivo && !akiAtivo) continue;
-            }
-
-            try {
-                await tratarMensagem(msg, from, body);
-            } catch (e) {
-                console.log('Erro no handler de mensagem:', e);
-            }
-        }
-    });
-
-    async function tratarMensagem(msg, from, bodyPassado) {
-        const isGroup = from.endsWith('@g.us');
-        const sender = isGroup ? (msg.key.participant || msg.key.remoteJid) : from;
-        const cfg = getChatConfig(from);
-
-        if (!historicoChavesChat.has(from)) historicoChavesChat.set(from, []);
-        const listaChaves = historicoChavesChat.get(from);
-        listaChaves.push({ key: msg.key, sender });
-        if (listaChaves.length > 300) listaChaves.shift();
-
-        const editadaUpsert = msg.message.editedMessage?.message;
-        if (editadaUpsert) {
-            if (!cfg.bot || !cfg.antieditar) return;
-            const idOriginal = msg.message.editedMessage?.key?.id || msg.message.protocolMessage?.key?.id;
-            const antiga = cacheMensagens.get(idOriginal);
-            const novoTexto = editadaUpsert.conversation || editadaUpsert.extendedTextMessage?.text || '[Mídia]';
-            if (antiga && antiga.texto !== novoTexto) {
-                const hora = new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' });
-                const destino = isGroup ? from : NUMERO_DONA;
-                const aviso = '✏️ *ANTI-EDITAR DETECTADO*\n👤 *Quem:* @' + sender.split('@')[0] + '\n⏰ *Hora:* ' + hora + '\n📜 *Original:* ' + antiga.texto + '\n📝 *Editada:* ' + novoTexto;
-                await sock.sendMessage(destino, { text: aviso, mentions: [sender] });
-                cacheMensagens.set(idOriginal, { ...antiga, texto: novoTexto });
-            }
-            return;
-        }
-
-        if (msg.message.protocolMessage?.type === 0) {
-            if (!cfg.bot || !cfg.antiapagar) return;
-            const idApagado = msg.message.protocolMessage.key.id;
-            const salva = cacheMensagens.get(idApagado);
-            if (salva) {
-                const hora = new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' });
-                const destino = isGroup ? from : NUMERO_DONA;
-                const aviso = '🗑️ *ANTI-APAGAR DETECTADO*\n👤 *Quem:* @' + salva.autor.split('@')[0] + '\n⏰ *Hora:* ' + hora + '\n💬 *Msg:* ' + salva.texto;
-                await sock.sendMessage(destino, { text: aviso, mentions: [salva.autor] });
-                cacheMensagens.delete(idApagado);
-            }
-            return;
-        }
-
-        const body = bodyPassado !== undefined ? bodyPassado : (msg.message.conversation || msg.message.extendedTextMessage?.text || msg.message.imageMessage?.caption || msg.message.videoMessage?.caption || '');
-        if (body) {
-            cacheMensagens.set(msg.key.id, { texto: body, autor: sender });
-            if (cacheMensagens.size > 1000) {
-                cacheMensagens.delete(cacheMensagens.keys().next().value);
-            }
-        }
-        console.log('[MSG]', from, 'grupo=' + isGroup, 'fromMe=' + msg.key.fromMe, 'bot=' + cfg.bot, JSON.stringify(body));
-
-        if (typeof comandos.processarMensagem !== 'function') {
-            console.log('[index] comandos ainda não pronto, ignorando');
-            return;
-        }
-        await comandos.processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO, historicoChavesChat);
-    }
+sock.ev.on('messages.update', async (updates) => {
+for (const update of updates) {
+try {
+const from = update.key.remoteJid;
+if (!from) continue;
+const cfg = getChatConfig(from);
+if (!cfg.bot || !cfg.antieditar) continue;
+const msgEditada = update.update?.message?.editedMessage?.message;
+if (msgEditada) {
+const chave = update.key.id;
+const antiga = cacheMensagens.get(chave);
+const novoTexto = msgEditada.conversation || msgEditada.extendedTextMessage?.text || '[Mídia]';
+if (antiga && antiga.texto !== novoTexto) {
+const isGroup = from.endsWith('@g.us');
+const autor = update.key.participant || from;
+const hora = new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+const destino = isGroup ? from : NUMERO_DONA;
+const aviso = '✏️ ANTI-EDITAR DETECTADO\n👤 Quem: @' + autor.split('@')[0] + '\n⏰ Hora: ' + hora + '\n📜 Original: ' + antiga.texto + '\n📝 Editada: ' + novoTexto;
+await sock.sendMessage(destino, { text: aviso, mentions: [autor] });
+cacheMensagens.set(chave, { ...antiga, texto: novoTexto });
 }
-
+}
+} catch (e) {
+console.log('Erro messages.update:', e.message);
+}
+}
+});
+sock.ev.on('messages.upsert', async ({ messages, type }) => {
+if (type !== 'notify' && type !== 'append') return;
+for (const msg of messages) {
+if (!msg?.message) continue;
+const from = msg.key.remoteJid;
+if (!from || from === 'status@broadcast') continue;
+const body = extrairTextoMensagem(msg.message);
+if (msg.key.fromMe) {
+const ehComando = body.startsWith(PREFIXO);
+const ehJogadaVelha = /^[1-9]$/.test(body.trim());
+const jogoAtivo = temJogoAtivo(from);
+const akiAtivo = temAkinatorAtivo(from);
+console.log('[index] fromMe:', JSON.stringify(body), '| comando:', ehComando, '| velha:', ehJogadaVelha, '| jogo:', jogoAtivo, '| aki:', akiAtivo);
+if (!ehComando && !ehJogadaVelha && !jogoAtivo && !akiAtivo) continue;
+}
+try {
+await tratarMensagem(msg, from, body);
+} catch (e) {
+console.log('Erro no handler de mensagem:', e);
+}
+}
+});
+async function tratarMensagem(msg, from, bodyPassado) {
+const isGroup = from.endsWith('@g.us');
+const sender = isGroup ? (msg.key.participant || msg.key.remoteJid) : from;
+const cfg = getChatConfig(from);
+if (!historicoChavesChat.has(from)) historicoChavesChat.set(from, []);
+const listaChaves = historicoChavesChat.get(from);
+listaChaves.push({ key: msg.key, sender });
+if (listaChaves.length > 300) listaChaves.shift();
+const editadaUpsert = msg.message.editedMessage?.message;
+if (editadaUpsert) {
+if (!cfg.bot || !cfg.antieditar) return;
+const idOriginal = msg.message.editedMessage?.key?.id || msg.message.protocolMessage?.key?.id;
+const antiga = cacheMensagens.get(idOriginal);
+const novoTexto = editadaUpsert.conversation || editadaUpsert.extendedTextMessage?.text || '[Mídia]';
+if (antiga && antiga.texto !== novoTexto) {
+const hora = new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+const destino = isGroup ? from : NUMERO_DONA;
+const aviso = '✏️ ANTI-EDITAR DETECTADO\n👤 Quem: @' + sender.split('@')[0] + '\n⏰ Hora: ' + hora + '\n📜 Original: ' + antiga.texto + '\n📝 Editada: ' + novoTexto;
+await sock.sendMessage(destino, { text: aviso, mentions: [sender] });
+cacheMensagens.set(idOriginal, { ...antiga, texto: novoTexto });
+}
+return;
+}
+if (msg.message.protocolMessage?.type === 0) {
+if (!cfg.bot || !cfg.antiapagar) return;
+const idApagado = msg.message.protocolMessage.key.id;
+const salva = cacheMensagens.get(idApagado);
+if (salva) {
+const hora = new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+const destino = isGroup ? from : NUMERO_DONA;
+const aviso = '🗑️ ANTI-APAGAR DETECTADO\n👤 Quem: @' + salva.autor.split('@')[0] + '\n⏰ Hora: ' + hora + '\n💬 Msg: ' + salva.texto;
+await sock.sendMessage(destino, { text: aviso, mentions: [salva.autor] });
+cacheMensagens.delete(idApagado);
+}
+return;
+}
+const body = bodyPassado !== undefined ? bodyPassado : extrairTextoMensagem(msg.message);
+if (body) {
+cacheMensagens.set(msg.key.id, { texto: body, autor: sender });
+if (cacheMensagens.size > 1000) {
+cacheMensagens.delete(cacheMensagens.keys().next().value);
+}
+}
+console.log('[MSG]', from, 'grupo=' + isGroup, 'fromMe=' + msg.key.fromMe, 'bot=' + cfg.bot, JSON.stringify(body));
+if (typeof comandos.processarMensagem !== 'function') {
+console.log('[index] comandos ainda não pronto, ignorando');
+return;
+}
+await comandos.processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO, historicoChavesChat);
+}
+}
 iniciarWolfieBot();

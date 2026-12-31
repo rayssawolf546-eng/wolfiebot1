@@ -215,60 +215,69 @@ r = r.replace(/\bchato\b/gi, 'chata');
 return r;
 }
 async function responderComoWolfie(from, nomeUsuario, mensagem, perso = '', poly = false, filtro = false, genero = null) {
-if (ehEco(mensagem)) return null;
-if (estaBloqueado()) {
-const f = FALLBACKS[Math.floor(Math.random() * FALLBACKS.length)];
-marcarEco(f);
-return f;
+    if (ehEco(mensagem)) return null;
+    if (estaBloqueado()) {
+        const f = FALLBACKS[Math.floor(Math.random() * FALLBACKS.length)];
+        marcarEco(f);
+        return f;
+    }
+
+    limpar();
+    tocarAtividade(from);
+
+    const generoNorm = normalizarGenero(genero);
+    const prompt = montarPrompt(nomeUsuario, perso, poly, filtro, generoNorm);
+    const hist = getHistorico(from, prompt);
+    hist[0].content = prompt;
+    hist.push({ role: 'user', content: (nomeUsuario || 'usuário') + ': ' + mensagem });
+    podar(hist, LIMITE_HISTORICO);
+
+    const pediuFoto = poly && /\b(quero|manda|envia|mostra|faz|gera|quero ver|me manda|manda uma|quero uma|com|seja com)\s+(uma\s+|a\s+|de\s+)?foto(s)?\b/i.test(mensagem);
+
+    try {
+        const r = await chamarIA(hist, { temperature: 0.9, max_tokens: poly ? 450 : 250 });
+        let resposta = r;
+        if (filtro) {
+            const palavras = ['porra', 'caralho', 'merda', 'puta', 'bosta', 'arrombado', 'viado', 'cacete', 'foda', 'kct'];
+            for (const p of palavras) {
+                resposta = resposta.replace(new RegExp(p, 'gi'), 'droga');
+            }
+        }
+        resposta = corrigirTratamento(resposta, generoNorm);
+        hist.push({ role: 'assistant', content: resposta });
+
+        if (poly) {
+            resposta = formatarEsteticaPoly(resposta);
+        }
+
+        marcarEco(resposta);
+
+        if (pediuFoto) {
+            let termoFoto = mensagem.replace(/.*?\bfoto(s)?\b/i, '').trim() || 'aesthetic anime night scene';
+            try {
+                const busca = await chamarIA([
+                    { role: 'system', content: 'Responda APENAS com 3 a 5 palavras-chave em inglês para buscar uma imagem que combine com a cena/pedido abaixo. Sem aspas, sem explicação.' },
+                    { role: 'user', content: 'Pedido: ' + mensagem + '\nCena atual: ' + resposta }
+                ], { temperature: 0.5, max_tokens: 30 });
+                if (busca && busca.length > 2) termoFoto = busca.replace(/["'.]/g, '').trim();
+            } catch {}
+            return { texto: resposta, termoFoto };
+        }
+
+        return resposta;
+    } catch (e) {
+        const motivo = e.response?.data?.error?.message || e.message || 'erro desconhecido';
+        if (ehRateLimit(e)) {
+            bloquear(motivo);
+            const f = FALLBACKS[Math.floor(Math.random() * FALLBACKS.length)];
+            marcarEco(f);
+            return f;
+        }
+        console.log('Erro Wolfie:', motivo);
+        const f = FALLBACKS[Math.floor(Math.random() * FALLBACKS.length)];
+        marcarEco(f);
+        return f;
+    }
 }
-limpar();
-tocarAtividade(from);
-const generoNorm = normalizarGenero(genero);
-const prompt = montarPrompt(nomeUsuario, perso, poly, filtro, generoNorm);
-const hist = getHistorico(from, prompt);
-hist[0].content = prompt;
-hist.push({ role: 'user', content: (nomeUsuario || 'usuário') + ': ' + mensagem });
-podar(hist, LIMITE_HISTORICO);
-const pediuFoto = poly && /\b(quero|manda|envia|mostra|faz|gera|quero ver|me manda|manda uma|quero uma|com|seja com)\s+(uma\s+|a\s+|de\s+)?foto(s)?\b/i.test(mensagem);
-try {
-const r = await chamarIA(hist, { temperature: 0.9, max_tokens: poly ? 450 : 250 });
-let resposta = r;
-if (filtro) {
-const palavras = ['porra', 'caralho', 'merda', 'puta', 'bosta', 'arrombado', 'viado', 'cacete', 'foda', 'kct'];
-for (const p of palavras) {
-resposta = resposta.replace(new RegExp(p, 'gi'), 'droga');
-}
-}
-resposta = corrigirTratamento(resposta, generoNorm);
-hist.push({ role: 'assistant', content: resposta });
-if (poly) {
-resposta = formatarEsteticaPoly(resposta);
-}
-marcarEco(resposta);
-if (pediuFoto) {
-let termoFoto = mensagem.replace(/.*?\bfoto(s)?\b/i, '').trim() || 'aesthetic anime night scene';
-try {
-const busca = await chamarIA([
-{ role: 'system', content: 'Responda APENAS com 3 a 5 palavras-chave em inglês para buscar uma imagem que combine com a cena/pedido abaixo. Sem aspas, sem explicação.' },
-{ role: 'user', content: Pedido: ${mensagem}\nCena atual: ${resposta} }
-], { temperature: 0.5, max_tokens: 30 });
-if (busca && busca.length > 2) termoFoto = busca.replace(/["'.]/g, '').trim();
-} catch {}
-return { texto: resposta, termoFoto };
-}
-return resposta;
-} catch (e) {
-const motivo = e.response?.data?.error?.message || e.message || 'erro desconhecido';
-if (ehRateLimit(e)) {
-bloquear(motivo);
-const f = FALLBACKS[Math.floor(Math.random() * FALLBACKS.length)];
-marcarEco(f);
-return f;
-}
-console.log('Erro Wolfie:', motivo);
-const f = FALLBACKS[Math.floor(Math.random() * FALLBACKS.length)];
-marcarEco(f);
-return f;
-}
-}
+
 module.exports = { responderComoWolfie, estaBloqueado, desbloquear, bloquear };

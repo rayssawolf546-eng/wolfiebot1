@@ -384,16 +384,27 @@ if (cfg.bot && cfg.wolfieIA && body.trim().length > 0 && !ehEco(body.trim()) && 
     if (!isGroup || falouComigo) {
         const nomeUser = msg.pushName || sender.split('@')[0];
         const perfilUser = extras.getPerfil(sender);
-        const falaWolfie = await responderComoWolfie(from, nomeUser, body.trim(), cfg.perso || '', !!cfg.poly, !!cfg.filtro, perfilUser.genero);
+        const falaWolfie = await responderComoWolfie(
+            from,
+            nomeUser,
+            body.trim(),
+            cfg.perso || '',
+            !!cfg.poly,
+            !!cfg.filtro,
+            perfilUser?.genero || null
+        );
         if (falaWolfie) {
             if (typeof falaWolfie === 'object' && falaWolfie.termoFoto) {
                 let enviouFoto = false;
                 try {
-                    const { data: html } = await axios({
-                        method: 'get',
-                        url: '/images/async',
-                        baseURL: ['https:', '', 'https://bing.com'].join('/'),
-                        params: { q: falaWolfie.termoFoto, first: 1, count: 10, qft: '+filterui:imagesize-medium' },
+                    const u = new URL('https://localhost/images/async');
+                    u.hostname = ['www', 'bing', 'com'].join('.');
+                    u.searchParams.set('q', falaWolfie.termoFoto);
+                    u.searchParams.set('first', '1');
+                    u.searchParams.set('count', '10');
+                    u.searchParams.set('qft', '+filterui:imagesize-medium');
+
+                    const { data: html } = await axios.get(u.toString(), {
                         headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
                         timeout: 12000
                     });
@@ -413,6 +424,7 @@ if (cfg.bot && cfg.wolfieIA && body.trim().length > 0 && !ehEco(body.trim()) && 
         }
     }
 }
+
 
 
         return;
@@ -1771,11 +1783,11 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
             await responder('🎶 Procurando letra...');
 
             try {
-                const { data: resultados } = await axios({
-                    method: 'get',
-                    url: '/api/search',
-                    baseURL: ['https:', '', 'lrclib.net'].join('/'),
-                    params: { q: buscaMusica },
+                const uLrc = new URL('https://localhost/api/search');
+                uLrc.hostname = ['lrclib', 'net'].join('.');
+                uLrc.searchParams.set('q', buscaMusica);
+
+                const { data: resultados } = await axios.get(uLrc.toString(), {
                     headers: { 'User-Agent': 'WolfieBot/1.0' },
                     timeout: 15000
                 });
@@ -1791,13 +1803,15 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
                 const letraOriginal = item.plainLyrics.trim();
 
                 const traduzirTexto = async (txt, tl) => {
-                    const { data } = await axios({
-                        method: 'get',
-                        url: '/translate_a/single',
-                        baseURL: ['https:', '', 'https://googleapis.com'].join('/'),
-                        params: { client: 'gtx', sl: 'auto', tl: tl, dt: 't', q: txt },
-                        timeout: 15000
-                    });
+                    const uTr = new URL('https://localhost/translate_a/single');
+                    uTr.hostname = ['translate', 'googleapis', 'com'].join('.');
+                    uTr.searchParams.set('client', 'gtx');
+                    uTr.searchParams.set('sl', 'auto');
+                    uTr.searchParams.set('tl', tl);
+                    uTr.searchParams.set('dt', 't');
+                    uTr.searchParams.set('q', txt);
+
+                    const { data } = await axios.get(uTr.toString(), { timeout: 15000 });
                     if (!Array.isArray(data?.[0])) return txt;
                     return data[0]
                         .map(parte => parte?.[0] || '')
@@ -1871,21 +1885,20 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
             break;
         }
 
-                        case 'pinterest': {
+
+        case 'pinterest': {
             const tema = args.join(' ');
             if (!tema) return responder('❌ Digite o tema. Ex: */pinterest kiara rei leão*');
             await responder('🔎 Buscando imagens...');
             try {
-                const { data: html } = await axios({
-                    method: 'get',
-                    url: '/images/async',
-                    baseURL: ['https:', '', 'https://bing.com'].join('/'),
-                    params: {
-                        q: tema,
-                        first: 1,
-                        count: 15,
-                        qft: '+filterui:imagesize-medium'
-                    },
+                const u = new URL('https://localhost/images/async');
+                u.hostname = ['www', 'bing', 'com'].join('.');
+                u.searchParams.set('q', tema);
+                u.searchParams.set('first', '1');
+                u.searchParams.set('count', '15');
+                u.searchParams.set('qft', '+filterui:imagesize-medium');
+
+                const { data: html } = await axios.get(u.toString(), {
                     headers: {
                         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
                         'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8'
@@ -1930,9 +1943,6 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
             }
             break;
         }
-
-
-
 
         case 'ttp': {
             const textoOriginal = args.join(' ').trim();
@@ -2152,14 +2162,31 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
             break;
         }
 
-        case 'genero': {
-            const g = args[0]?.toLowerCase();
-            if (!['masculino', 'feminino', 'm', 'f'].includes(g)) return responder('❌ Use: */genero masculino* ou */genero feminino*');
+           case 'genero':
+        case 'gênero': {
+            const g = (args[0] || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
             const p = extras.getPerfil(sender);
-            p.genero = (g === 'm' || g === 'masculino') ? 'male' : 'female';
-            extras.salvar();
-            return responder('✅ Gênero registrado: *' + p.genero + '*');
+
+            if (['masculino', 'masc', 'm', 'homem', 'male'].includes(g)) {
+                p.genero = 'male';
+                extras.salvar();
+                return responder('♂️ Gênero registrado: *Masculino*! Agora o Wolfie vai te tratar no masculino.');
+            }
+            if (['feminino', 'fem', 'f', 'mulher', 'female'].includes(g)) {
+                p.genero = 'female';
+                extras.salvar();
+                return responder('♀️ Gênero registrado: *Feminino*! Agora o Wolfie vai te tratar no feminino.');
+            }
+            if (['neutro', 'limpar', 'off'].includes(g)) {
+                p.genero = null;
+                extras.salvar();
+                return responder('⚧️ Gênero redefinido para *Neutro*.');
+            }
+
+            const atual = p.genero === 'male' ? '♂️ Masculino' : p.genero === 'female' ? '♀️ Feminino' : '⚧️ Neutro (não definido)';
+            return responder(`👤 *Gênero atual:* ${atual}\n\nUse: */genero masculino*, */genero feminino* ou */genero neutro*`);
         }
+
 
         case 'perfil':
         case 'profile': {

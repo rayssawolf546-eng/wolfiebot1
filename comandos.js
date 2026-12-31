@@ -1893,62 +1893,66 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
             try {
                 const urls = [];
 
-                // Fonte 1: Busca via API JSON aberta do Reddit (r/images e busca global de mídia)
+                // Fonte 1: Google Imagens modo básico (gbv=1) — leve, sem captcha e encontra qualquer personagem
                 try {
-                    const uRed = new URL('https://localhost/search.json');
-                    uRed.hostname = ['www', 'reddit', 'com'].join('.');
-                    uRed.searchParams.set('q', tema);
-                    uRed.searchParams.set('type', 'link');
-                    uRed.searchParams.set('limit', '25');
+                    const uG = new URL('https://localhost/search');
+                    uG.hostname = ['www', 'google', 'com'].join('.');
+                    uG.searchParams.set('q', tema + ' pinterest');
+                    uG.searchParams.set('tbm', 'isch');
+                    uG.searchParams.set('gbv', '1');
+                    uG.searchParams.set('hl', 'pt-BR');
 
-                    const { data: redData } = await axios.get(uRed.toString(), {
-                        headers: { 'User-Agent': 'WolfieBot/1.0 (Node.js)' },
+                    const { data: htmlG } = await axios.get(uG.toString(), {
+                        headers: {
+                            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+                            'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8'
+                        },
                         timeout: 12000
                     });
 
-                    const posts = redData?.data?.children || [];
-                    for (const p of posts) {
-                        const d = p?.data;
-                        if (!d || d.over_18) continue;
-                        let img = d.url_overridden_by_dest || d.url || '';
-                        if (/\.(jpg|jpeg|png|webp)(\?.*)?$/i.test(img)) {
-                            if (urls.length < 6 && !urls.includes(img)) urls.push(img);
-                        } else if (d.preview?.images?.[0]?.source?.url) {
-                            const prev = d.preview.images[0].source.url.replace(/&amp;/g, '&');
-                            if (urls.length < 6 && !urls.includes(prev)) urls.push(prev);
+                    // Extrai tanto imagens diretas quanto miniaturas de alta qualidade do Google
+                    const regexImg = /<img[^>]+src="(https:\/\/[^"]+)"/g;
+                    let m;
+                    while ((m = regexImg.exec(htmlG)) !== null && urls.length < 6) {
+                        const src = m[1].replace(/&amp;/g, '&');
+                        if (src.includes('https://gstatic.com') || (/\.(jpg|jpeg|png|webp)/i.test(src) && !src.includes('google.com'))) {
+                            if (!urls.includes(src)) urls.push(src);
                         }
                     }
-                } catch {}
+                } catch (errG) {
+                    console.log('[pinterest-google] erro:', errG.message);
+                }
 
-                // Fonte 2 (Fallback): API oficial do Wikimedia Commons (sempre online, sem bloqueio)
+                // Fonte 2 (Fallback): Busca direta no Pinterest via endpoint público de recursos
                 if (urls.length < 6) {
                     try {
-                        const uWiki = new URL('https://localhost/w/api.php');
-                        uWiki.hostname = ['commons', 'wikimedia', 'org'].join('.');
-                        uWiki.searchParams.set('action', 'query');
-                        uWiki.searchParams.set('generator', 'search');
-                        uWiki.searchParams.set('gsrsearch', 'filetype:bitmap ' + tema);
-                        uWiki.searchParams.set('gsrnamespace', '6');
-                        uWiki.searchParams.set('gsrlimit', '10');
-                        uWiki.searchParams.set('prop', 'imageinfo');
-                        uWiki.searchParams.set('iiprop', 'url');
-                        uWiki.searchParams.set('iiurlwidth', '800');
-                        uWiki.searchParams.set('format', 'json');
+                        const uPin = new URL('https://localhost/resource/BaseSearchResource/get/');
+                        uPin.hostname = ['br', 'pinterest', 'com'].join('.');
+                        uPin.searchParams.set('source_url', '/search/pins/?q=' + encodeURIComponent(tema));
+                        uPin.searchParams.set('data', JSON.stringify({
+                            options: { query: tema, scope: 'pins', page_size: 10 },
+                            context: {}
+                        }));
 
-                        const { data: wikiData } = await axios.get(uWiki.toString(), {
-                            headers: { 'User-Agent': 'WolfieBot/1.0' },
+                        const { data: pinData } = await axios.get(uPin.toString(), {
+                            headers: {
+                                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+                                'X-Requested-With': 'XMLHttpRequest',
+                                'Accept': 'application/json'
+                            },
                             timeout: 12000
                         });
 
-                        const pages = Object.values(wikiData?.query?.pages || {});
-                        for (const pg of pages) {
-                            const info = pg?.imageinfo?.[0];
-                            const imgUrl = info?.thumburl || info?.url;
-                            if (imgUrl && !imgUrl.endsWith('.svg') && urls.length < 6 && !urls.includes(imgUrl)) {
-                                urls.push(imgUrl);
+                        const results = pinData?.resource_response?.data?.results || [];
+                        for (const item of results) {
+                            const orig = item?.images?.orig?.url || item?.images?.['736x']?.url;
+                            if (orig && urls.length < 6 && !urls.includes(orig)) {
+                                urls.push(orig);
                             }
                         }
-                    } catch {}
+                    } catch (errP) {
+                        console.log('[pinterest-api] erro:', errP.message);
+                    }
                 }
 
                 if (urls.length === 0) return responder('❌ Nenhuma imagem encontrada para "' + tema + '".');
@@ -1980,6 +1984,7 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
             }
             break;
         }
+
 
         case 'ttp': {
             const textoOriginal = args.join(' ').trim();

@@ -309,7 +309,8 @@ const ehComando = body.startsWith(PREFIXO);
 const ehJogadaVelha = /^[1-9]$/.test(body.trim());
 const jogoAtivo = temJogoAtivo(from);
 const akiAtivo = temAkinatorAtivo(from);
-if (!ehComando && !ehJogadaVelha && !jogoAtivo && !akiAtivo) continue;
+const podeSerPalpite = body.trim().length > 0 && body.trim().length <= 35;
+if (!ehComando && !ehJogadaVelha && !jogoAtivo && !akiAtivo && !podeSerPalpite) continue;
 }
 try {
 await tratarMensagem(msg, from, body);

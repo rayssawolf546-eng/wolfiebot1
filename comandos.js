@@ -1891,27 +1891,67 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
             if (!tema) return responder('❌ Digite o tema. Ex: */pinterest kiara rei leão*');
             await responder('🔎 Buscando imagens...');
             try {
-                const u = new URL('https://localhost/images/async');
-                u.hostname = ['www', 'bing', 'com'].join('.');
-                u.searchParams.set('q', tema);
-                u.searchParams.set('first', '1');
-                u.searchParams.set('count', '15');
-                u.searchParams.set('qft', '+filterui:imagesize-medium');
-
-                const { data: html } = await axios.get(u.toString(), {
-                    headers: {
-                        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-                        'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8'
-                    },
-                    timeout: 15000
-                });
-
                 const urls = [];
-                const regex = /murl&quot;:&quot;(https?:\/\/[^&]+?)&quot;/g;
-                let match;
-                while ((match = regex.exec(html)) !== null && urls.length < 6) {
-                    const imgUrl = match[1];
-                    if (!imgUrl.includes('bing.com') && !urls.includes(imgUrl)) urls.push(imgUrl);
+
+                // 1ª tentativa: Bing Imagens (aceita HTML com aspas normais ou &quot;)
+                try {
+                    const uBing = new URL('https://localhost/images/search');
+                    uBing.hostname = ['www', 'bing', 'com'].join('.');
+                    uBing.searchParams.set('q', tema + ' pinterest');
+                    uBing.searchParams.set('form', 'HDRSC2');
+
+                    const { data: html } = await axios.get(uBing.toString(), {
+                        headers: {
+                            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+                            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                            'Accept-Language': 'pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7'
+                        },
+                        timeout: 12000
+                    });
+
+                    const regex = /murl(?:&quot;|"):\s*(?:&quot;|")(https?:\/\/[^"&]+?)(?:&quot;|")/g;
+                    let match;
+                    while ((match = regex.exec(html)) !== null && urls.length < 6) {
+                        const imgUrl = match[1].replace(/\\u002f/gi, '/');
+                        if (!imgUrl.includes('bing.com') && !urls.includes(imgUrl)) urls.push(imgUrl);
+                    }
+                } catch {}
+
+                // 2ª tentativa (Fallback automático): DuckDuckGo API JSON (não bloqueia IP do Railway)
+                if (urls.length === 0) {
+                    try {
+                        const uDdgInit = new URL('https://localhost/');
+                        uDdgInit.hostname = ['duckduckgo', 'com'].join('.');
+                        uDdgInit.searchParams.set('q', tema);
+                        const { data: htmlDdg } = await axios.get(uDdgInit.toString(), {
+                            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+                            timeout: 10000
+                        });
+                        const vqdMatch = /vqd=['"]?([^'"&]+)['"]?/.exec(htmlDdg);
+                        if (vqdMatch && vqdMatch[1]) {
+                            const uDdgApi = new URL('https://localhost/i.js');
+                            uDdgApi.hostname = ['duckduckgo', 'com'].join('.');
+                            uDdgApi.searchParams.set('l', 'pt-br');
+                            uDdgApi.searchParams.set('o', 'json');
+                            uDdgApi.searchParams.set('q', tema);
+                            uDdgApi.searchParams.set('vqd', vqdMatch[1]);
+                            uDdgApi.searchParams.set('f', ',,,');
+                            uDdgApi.searchParams.set('p', '1');
+
+                            const { data: jsonDdg } = await axios.get(uDdgApi.toString(), {
+                                headers: {
+                                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+                                    'Referer': uDdgInit.origin + '/'
+                                },
+                                timeout: 12000
+                            });
+                            for (const item of (jsonDdg?.results || [])) {
+                                if (item.image && urls.length < 6 && !urls.includes(item.image)) {
+                                    urls.push(item.image);
+                                }
+                            }
+                        }
+                    } catch {}
                 }
 
                 if (urls.length === 0) return responder('❌ Nenhuma imagem encontrada para "' + tema + '".');
@@ -1943,6 +1983,7 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
             }
             break;
         }
+
 
         case 'ttp': {
             const textoOriginal = args.join(' ').trim();

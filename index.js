@@ -213,47 +213,55 @@ async function iniciarWolfieBot() {
             if (!cfg.bot) return;
             const metadata = await sock.groupMetadata(evento.id);
             cacheGrupos.set(evento.id, metadata);
-            const fotoEntrada = path.join(__dirname, 'midia', 'bemvindo.jpg');
-            const fotoSaida = path.join(__dirname, 'midia', 'saiu.jpg');
+            const fotoEntradaPadrao = path.join(__dirname, 'midia', 'bemvindo.jpg');
+            const fotoSaidaPadrao = path.join(__dirname, 'midia', 'saiu.jpg');
 
-            for (const p of evento.participants) {
-                const participante = typeof p === 'string' ? p : (p.id || p.phoneNumber || '');
-                if (!participante) continue;
-                const numLimpo = participante.split('@')[0].split(':')[0];
-                const userTag = '@' + numLimpo;
-
-                if (evento.action === 'add') {
-                    if (cfg.blacklist.includes(numLimpo) || cfg.blacklist.includes(participante)) {
-                        await sock.sendMessage(evento.id, { text: '⛔ *BLACKLIST:* ' + userTag + ' está na lista negra e foi removido(a) automaticamente!', mentions: [participante] });
-                        await sock.groupParticipantsUpdate(evento.id, [participante], 'remove');
+            const enviarMidiaEvento = async (midiaCustom, arquivoPadrao, texto, participante) => {
+                if (midiaCustom && midiaCustom.caminho && fs.existsSync(midiaCustom.caminho)) {
+                    try {
+                        const buf = fs.readFileSync(midiaCustom.caminho);
+                        if (midiaCustom.tipo === 'sticker') {
+                            await sock.sendMessage(evento.id, { sticker: buf }, { mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
+                            await sock.sendMessage(evento.id, { text: texto, mentions: [participante] });
+                            return;
+                        } else if (midiaCustom.tipo === 'video') {
+await sock.sendMessage(evento.id, { video: buf, gifPlayback: !!midiaCustom.gif, caption: texto, mentions: [participante] }, { mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
+return;
+} else {
+await sock.sendMessage(evento.id, { image: buf, caption: texto, mentions: [participante] }, { mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
+return;
+}
+} catch (e) {
+console.log('[midia-evento] falha ao enviar custom:', e.message);
+}
+}
+if (arquivoPadrao && fs.existsSync(arquivoPadrao)) {
+try {
+await sock.sendMessage(evento.id, { image: fs.readFileSync(arquivoPadrao), caption: texto, mentions: [participante] }, { mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
+return;
+} catch {}
+}
+await sock.sendMessage(evento.id, { text: texto, mentions: [participante] });
+};
+for (const p of evento.participants) {
+const participante = typeof p === 'string' ? p : (p.id || p.phoneNumber || '');
+if (!participante) continue;
+const numLimpo = participante.split('@')[0].split(':')[0];
+const userTag = '@' + numLimpo;
+if (evento.action === 'add') {
+if (cfg.blacklist.includes(numLimpo) || cfg.blacklist.includes(participante)) {
+await sock.sendMessage(evento.id, { text: '⛔ BLACKLIST: ' + userTag + ' está na lista negra e foi removido(a) automaticamente!', mentions: [participante] });
+await sock.groupParticipantsUpdate(evento.id, [participante], 'remove');
 continue;
 }
 if (cfg.boasvindas) {
 const texto = cfg.msgBoasVindas.replace(/{user}/gi, userTag).replace(/{grupo}/gi, metadata.subject);
-if (fs.existsSync(fotoEntrada)) {
-try {
-await sock.sendMessage(evento.id, { image: fs.readFileSync(fotoEntrada), caption: texto, mentions: [participante] }, { mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
-} catch (e) {
-console.log('[boasvindas] upload falhou, enviando texto:', e.message);
-await sock.sendMessage(evento.id, { text: texto, mentions: [participante] });
-}
-} else {
-await sock.sendMessage(evento.id, { text: texto, mentions: [participante] });
-}
+await enviarMidiaEvento(cfg.midiaBoasVindas, fotoEntradaPadrao, texto, participante);
 }
 } else if (evento.action === 'remove' && cfg.saida) {
 const texto = cfg.msgSaida.replace(/{user}/gi, userTag).replace(/{grupo}/gi, metadata.subject);
-const imgUsar = fs.existsSync(fotoSaida) ? fotoSaida : (fs.existsSync(fotoEntrada) ? fotoEntrada : null);
-if (imgUsar) {
-try {
-await sock.sendMessage(evento.id, { image: fs.readFileSync(imgUsar), caption: texto, mentions: [participante] }, { mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
-} catch (e) {
-console.log('[saida] upload falhou, enviando texto:', e.message);
-await sock.sendMessage(evento.id, { text: texto, mentions: [participante] });
-}
-} else {
-await sock.sendMessage(evento.id, { text: texto, mentions: [participante] });
-}
+const padraoUsar = fs.existsSync(fotoSaidaPadrao) ? fotoSaidaPadrao : fotoEntradaPadrao;
+await enviarMidiaEvento(cfg.midiaSaida, padraoUsar, texto, participante);
 }
 }
 } catch (e) {
@@ -363,4 +371,3 @@ await comandos.processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
 }
 iniciarWolfieBot();
 require('./ponte_comunidade');
-

@@ -29,7 +29,36 @@ function ehRateLimit(e) {
     return status === 429 || msg.includes('rate limit') || msg.includes('429') || msg.includes('free-models-per-day') || msg.includes('quota');
 }
 
-// 🔑 Normaliza o gênero para 'male' | 'female' | null
+function estilizarFonteAcao(texto) {
+    const mapa = {
+        a: '𝑎', b: '𝑏', c: '𝑐', d: '𝑑', e: '𝑒', f: '𝑓', g: '𝑔', h: 'ℎ', i: '𝑖', j: '𝑗',
+        k: '𝑘', l: '𝑙', m: '𝑚', n: '𝑛', o: '𝑜', p: '𝑝', q: '𝑞', r: '𝑟', s: '𝑠', t: '𝑡',
+        u: '𝑢', v: '𝑣', w: '𝑤', x: '𝑥', y: '𝑦', z: '𝑧',
+        A: '𝐴', B: '𝐵', C: '𝐶', D: '𝐷', E: '𝐸', F: '𝐹', G: '𝐺', H: '𝐻', I: '𝐼', J: '𝐽',
+        K: '𝐾', L: '𝐿', M: '𝑀', N: '𝑁', O: '𝑂', P: '𝑃', Q: '𝑄', R: '𝑅', S: '𝑆', T: '𝑇',
+        U: '𝑈', V: '𝑉', W: '𝑊', X: '𝑋', Y: '𝑌', Z: '𝑍'
+    };
+    return texto.split('').map(ch => mapa[ch] || ch).join('');
+}
+
+function formatarEsteticaPoly(resposta) {
+    if (!resposta) return resposta;
+    const ornamentos = ['✦', '❖', '◈', '✧'];
+    let idx = 0;
+
+    let formatada = resposta.replace(/\*([^*]+)\*/g, (_, acao) => {
+        const simb = ornamentos[idx % ornamentos.length];
+        idx++;
+        const limpa = acao.trim();
+        return `\n${simb} ❝ ${estilizarFonteAcao(limpa)} ❞\n`;
+    });
+
+    return formatada
+        .replace(/\n{3,}/g, '\n\n')
+        .replace(/^\n+|\n+$/g, '')
+        .trim();
+}
+
 function normalizarGenero(g) {
     if (!g) return null;
     const s = String(g).toLowerCase().trim();
@@ -42,7 +71,6 @@ function montarPrompt(nome, persoCustom = '', poly = false, filtroAtivo = false,
     const genero = normalizarGenero(generoBruto);
     const quem = nome || 'meu bem';
 
-    // 🔑 Apelidos e tratamento conforme gênero
     let apelidos, proibidos, exemploTrat;
     if (genero === 'male') {
         apelidos = '"meu bem", "coração", "cara", "mano", "parceiro", "chefe", "seu bosta"';
@@ -148,7 +176,10 @@ Wolfie: triste o caralho, vem cá. me conta o que houve, porra. mas fala direito
         : '';
 
     const extraPoly = poly
-        ? `\n\nMODO POLYBUZZ ATIVO:\n- Você está em uma conversa de roleplay imersiva.\n- Respostas mais narrativas (3-5 linhas), com descrição de ações entre asteriscos (*ação*).\n- Mantenha o personagem e o tom do chat.\n- Avance a cena e faça perguntas para continuar a conversa.`
+        ? `\n\nMODO POLYBUZZ / ROLEPLAY IMERSIVO ATIVO (OBRIGATÓRIO):
+- Você está em uma sessão de roleplay cinematográfica e sensorial.
+- SEMPRE descreva suas ações detalhadas entre asteriscos (*ação*), explorando expressões faciais, postura, movimentos, olhar, tom de voz, respiração e o clima da cena de forma rica e envolvente (ex: *inclino o tronco pra frente apoiando os cotovelos nos joelhos, solto uma risada baixa e rouca enquanto te encaro de canto de olho*).
+- Alterne blocos de *ação* com falas diretas do personagem, escrevendo de 4 a 7 linhas por resposta para construir atmosfera e sempre deixar um gancho vivo para a pessoa continuar.`
         : '';
 
     const extraFiltro = filtroAtivo
@@ -158,7 +189,6 @@ Wolfie: triste o caralho, vem cá. me conta o que houve, porra. mas fala direito
     return intro + base + extraPerso + extraPoly + extraFiltro;
 }
 
-// 🔑 Pós-processamento: força o tratamento correto na resposta da IA
 function corrigirTratamento(resposta, genero) {
     if (!resposta) return resposta;
     let r = resposta;
@@ -166,70 +196,79 @@ function corrigirTratamento(resposta, genero) {
     if (genero === 'male') {
         r = r.replace(/\bminha pequena\b/gi, 'cara');
         r = r.replace(/\bboneca\b/gi, 'cara');
-        r = r.replace(/\bminha linda\b/gi, 'cara');
-        r = r.replace(/\bprincesa\b/gi, 'cara');
-        r = r.replace(/\bgata\b/gi, 'cara');
-        r = r.replace(/\bquerida\b/gi, 'cara');
-        r = r.replace(/\bcansada\b/gi, 'cansado');
-        r = r.replace(/\bmorta\b/gi, 'morto');
-        r = r.replace(/\bchata\b/gi, 'chato');
-        r = r.replace(/\btriste\b/gi, 'triste'); // neutro
-    } else if (genero === 'female') {
-        r = r.replace(/\bcara\b/gi, 'gata');
-        r = r.replace(/\bmano\b/gi, 'gata');
-        r = r.replace(/\bparceiro\b/gi, 'gata');
-        r = r.replace(/\bchefe\b/gi, 'gata');
-        r = r.replace(/\bcansado\b/gi, 'cansada');
-        r = r.replace(/\bmorto\b/gi, 'morta');
-        r = r.replace(/\bchato\b/gi, 'chata');
-    }
-    return r;
+r = r.replace(/\bminha linda\b/gi, 'cara');
+r = r.replace(/\bprincesa\b/gi, 'cara');
+r = r.replace(/\bgata\b/gi, 'cara');
+r = r.replace(/\bquerida\b/gi, 'cara');
+r = r.replace(/\bcansada\b/gi, 'cansado');
+r = r.replace(/\bmorta\b/gi, 'morto');
+r = r.replace(/\bchata\b/gi, 'chato');
+} else if (genero === 'female') {
+r = r.replace(/\bcara\b/gi, 'gata');
+r = r.replace(/\bmano\b/gi, 'gata');
+r = r.replace(/\bparceiro\b/gi, 'gata');
+r = r.replace(/\bchefe\b/gi, 'gata');
+r = r.replace(/\bcansado\b/gi, 'cansada');
+r = r.replace(/\bmorto\b/gi, 'morta');
+r = r.replace(/\bchato\b/gi, 'chata');
 }
-
+return r;
+}
 async function responderComoWolfie(from, nomeUsuario, mensagem, perso = '', poly = false, filtro = false, genero = null) {
-    if (ehEco(mensagem)) return null;
-    if (estaBloqueado()) {
-        const f = FALLBACKS[Math.floor(Math.random() * FALLBACKS.length)];
-        marcarEco(f);
-        return f;
-    }
-
-    limpar();
-    tocarAtividade(from);
-
-    const generoNorm = normalizarGenero(genero);
-    const prompt = montarPrompt(nomeUsuario, perso, poly, filtro, generoNorm);
-    const hist = getHistorico(from, prompt);
-    hist[0].content = prompt;
-    hist.push({ role: 'user', content: (nomeUsuario || 'usuário') + ': ' + mensagem });
-    podar(hist, LIMITE_HISTORICO);
-
-    try {
-        const r = await chamarIA(hist, { temperature: 0.9, max_tokens: 250 });
-        let resposta = r;
-        if (filtro) {
-            const palavras = ['porra', 'caralho', 'merda', 'puta', 'bosta', 'arrombado', 'viado', 'cacete', 'foda', 'kct'];
-            for (const p of palavras) {
-                resposta = resposta.replace(new RegExp(p, 'gi'), 'droga');
-            }
-        }
-        resposta = corrigirTratamento(resposta, generoNorm);
-        hist.push({ role: 'assistant', content: resposta });
-        marcarEco(resposta);
-        return resposta;
-    } catch (e) {
-        const motivo = e.response?.data?.error?.message || e.message || 'erro desconhecido';
-        if (ehRateLimit(e)) {
-            bloquear(motivo);
-            const f = FALLBACKS[Math.floor(Math.random() * FALLBACKS.length)];
-            marcarEco(f);
-            return f;
-        }
-        console.log('Erro Wolfie:', motivo);
-        const f = FALLBACKS[Math.floor(Math.random() * FALLBACKS.length)];
-        marcarEco(f);
-        return f;
-    }
+if (ehEco(mensagem)) return null;
+if (estaBloqueado()) {
+const f = FALLBACKS[Math.floor(Math.random() * FALLBACKS.length)];
+marcarEco(f);
+return f;
 }
-
+limpar();
+tocarAtividade(from);
+const generoNorm = normalizarGenero(genero);
+const prompt = montarPrompt(nomeUsuario, perso, poly, filtro, generoNorm);
+const hist = getHistorico(from, prompt);
+hist[0].content = prompt;
+hist.push({ role: 'user', content: (nomeUsuario || 'usuário') + ': ' + mensagem });
+podar(hist, LIMITE_HISTORICO);
+const pediuFoto = poly && /\b(quero|manda|envia|mostra|faz|gera|quero ver|me manda|manda uma|quero uma|com|seja com)\s+(uma\s+|a\s+|de\s+)?foto(s)?\b/i.test(mensagem);
+try {
+const r = await chamarIA(hist, { temperature: 0.9, max_tokens: poly ? 450 : 250 });
+let resposta = r;
+if (filtro) {
+const palavras = ['porra', 'caralho', 'merda', 'puta', 'bosta', 'arrombado', 'viado', 'cacete', 'foda', 'kct'];
+for (const p of palavras) {
+resposta = resposta.replace(new RegExp(p, 'gi'), 'droga');
+}
+}
+resposta = corrigirTratamento(resposta, generoNorm);
+hist.push({ role: 'assistant', content: resposta });
+if (poly) {
+resposta = formatarEsteticaPoly(resposta);
+}
+marcarEco(resposta);
+if (pediuFoto) {
+let termoFoto = mensagem.replace(/.*?\bfoto(s)?\b/i, '').trim() || 'aesthetic anime night scene';
+try {
+const busca = await chamarIA([
+{ role: 'system', content: 'Responda APENAS com 3 a 5 palavras-chave em inglês para buscar uma imagem que combine com a cena/pedido abaixo. Sem aspas, sem explicação.' },
+{ role: 'user', content: Pedido: ${mensagem}\nCena atual: ${resposta} }
+], { temperature: 0.5, max_tokens: 30 });
+if (busca && busca.length > 2) termoFoto = busca.replace(/["'.]/g, '').trim();
+} catch {}
+return { texto: resposta, termoFoto };
+}
+return resposta;
+} catch (e) {
+const motivo = e.response?.data?.error?.message || e.message || 'erro desconhecido';
+if (ehRateLimit(e)) {
+bloquear(motivo);
+const f = FALLBACKS[Math.floor(Math.random() * FALLBACKS.length)];
+marcarEco(f);
+return f;
+}
+console.log('Erro Wolfie:', motivo);
+const f = FALLBACKS[Math.floor(Math.random() * FALLBACKS.length)];
+marcarEco(f);
+return f;
+}
+}
 module.exports = { responderComoWolfie, estaBloqueado, desbloquear, bloquear };

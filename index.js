@@ -370,4 +370,3 @@ await comandos.processarMensagem(sock, msg, body, from, isGroup, sender, PREFIXO
 }
 }
 iniciarWolfieBot();
-require('./ponte_comunidade');

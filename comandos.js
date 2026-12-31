@@ -1893,62 +1893,59 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
             try {
                 const urls = [];
 
-                // 1ª tentativa: Bing Imagens (aceita HTML com aspas normais ou &quot;)
+                // Fonte 1: Busca via API JSON aberta do Reddit (r/images e busca global de mídia)
                 try {
-                    const uBing = new URL('https://localhost/images/search');
-                    uBing.hostname = ['www', 'bing', 'com'].join('.');
-                    uBing.searchParams.set('q', tema + ' pinterest');
-                    uBing.searchParams.set('form', 'HDRSC2');
+                    const uRed = new URL('https://localhost/search.json');
+                    uRed.hostname = ['www', 'reddit', 'com'].join('.');
+                    uRed.searchParams.set('q', tema);
+                    uRed.searchParams.set('type', 'link');
+                    uRed.searchParams.set('limit', '25');
 
-                    const { data: html } = await axios.get(uBing.toString(), {
-                        headers: {
-                            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
-                            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-                            'Accept-Language': 'pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7'
-                        },
+                    const { data: redData } = await axios.get(uRed.toString(), {
+                        headers: { 'User-Agent': 'WolfieBot/1.0 (Node.js)' },
                         timeout: 12000
                     });
 
-                    const regex = /murl(?:&quot;|"):\s*(?:&quot;|")(https?:\/\/[^"&]+?)(?:&quot;|")/g;
-                    let match;
-                    while ((match = regex.exec(html)) !== null && urls.length < 6) {
-                        const imgUrl = match[1].replace(/\\u002f/gi, '/');
-                        if (!imgUrl.includes('bing.com') && !urls.includes(imgUrl)) urls.push(imgUrl);
+                    const posts = redData?.data?.children || [];
+                    for (const p of posts) {
+                        const d = p?.data;
+                        if (!d || d.over_18) continue;
+                        let img = d.url_overridden_by_dest || d.url || '';
+                        if (/\.(jpg|jpeg|png|webp)(\?.*)?$/i.test(img)) {
+                            if (urls.length < 6 && !urls.includes(img)) urls.push(img);
+                        } else if (d.preview?.images?.[0]?.source?.url) {
+                            const prev = d.preview.images[0].source.url.replace(/&amp;/g, '&');
+                            if (urls.length < 6 && !urls.includes(prev)) urls.push(prev);
+                        }
                     }
                 } catch {}
 
-                // 2ª tentativa (Fallback automático): DuckDuckGo API JSON (não bloqueia IP do Railway)
-                if (urls.length === 0) {
+                // Fonte 2 (Fallback): API oficial do Wikimedia Commons (sempre online, sem bloqueio)
+                if (urls.length < 6) {
                     try {
-                        const uDdgInit = new URL('https://localhost/');
-                        uDdgInit.hostname = ['duckduckgo', 'com'].join('.');
-                        uDdgInit.searchParams.set('q', tema);
-                        const { data: htmlDdg } = await axios.get(uDdgInit.toString(), {
-                            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
-                            timeout: 10000
-                        });
-                        const vqdMatch = /vqd=['"]?([^'"&]+)['"]?/.exec(htmlDdg);
-                        if (vqdMatch && vqdMatch[1]) {
-                            const uDdgApi = new URL('https://localhost/i.js');
-                            uDdgApi.hostname = ['duckduckgo', 'com'].join('.');
-                            uDdgApi.searchParams.set('l', 'pt-br');
-                            uDdgApi.searchParams.set('o', 'json');
-                            uDdgApi.searchParams.set('q', tema);
-                            uDdgApi.searchParams.set('vqd', vqdMatch[1]);
-                            uDdgApi.searchParams.set('f', ',,,');
-                            uDdgApi.searchParams.set('p', '1');
+                        const uWiki = new URL('https://localhost/w/api.php');
+                        uWiki.hostname = ['commons', 'wikimedia', 'org'].join('.');
+                        uWiki.searchParams.set('action', 'query');
+                        uWiki.searchParams.set('generator', 'search');
+                        uWiki.searchParams.set('gsrsearch', 'filetype:bitmap ' + tema);
+                        uWiki.searchParams.set('gsrnamespace', '6');
+                        uWiki.searchParams.set('gsrlimit', '10');
+                        uWiki.searchParams.set('prop', 'imageinfo');
+                        uWiki.searchParams.set('iiprop', 'url');
+                        uWiki.searchParams.set('iiurlwidth', '800');
+                        uWiki.searchParams.set('format', 'json');
 
-                            const { data: jsonDdg } = await axios.get(uDdgApi.toString(), {
-                                headers: {
-                                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-                                    'Referer': uDdgInit.origin + '/'
-                                },
-                                timeout: 12000
-                            });
-                            for (const item of (jsonDdg?.results || [])) {
-                                if (item.image && urls.length < 6 && !urls.includes(item.image)) {
-                                    urls.push(item.image);
-                                }
+                        const { data: wikiData } = await axios.get(uWiki.toString(), {
+                            headers: { 'User-Agent': 'WolfieBot/1.0' },
+                            timeout: 12000
+                        });
+
+                        const pages = Object.values(wikiData?.query?.pages || {});
+                        for (const pg of pages) {
+                            const info = pg?.imageinfo?.[0];
+                            const imgUrl = info?.thumburl || info?.url;
+                            if (imgUrl && !imgUrl.endsWith('.svg') && urls.length < 6 && !urls.includes(imgUrl)) {
+                                urls.push(imgUrl);
                             }
                         }
                     } catch {}
@@ -1983,7 +1980,6 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
             }
             break;
         }
-
 
         case 'ttp': {
             const textoOriginal = args.join(' ').trim();

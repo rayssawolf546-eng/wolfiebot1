@@ -1908,7 +1908,7 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
         case 'pinterest': {
             const tema = args.join(' ');
             if (!tema) return responder('❌ Digite o tema. Ex: */pinterest kiara rei leão*');
-            await responder('🔎 Buscando imagens...');
+            await responder('🔎 Buscando imagens no Pinterest...');
             try {
                 if (!global.historicoPinterest) global.historicoPinterest = new Map();
                 const chaveTema = tema.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
@@ -1919,88 +1919,67 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
                 }
 
                 const todasUrls = [];
-                const offset = (registro.pagina * 25) + 1;
                 registro.pagina += 1;
 
-                // Fonte 1: Endpoint RSS oficial do Bing Imagens (leve, rápido e sem bloqueio de IP)
+                // 1ª fonte: Busca direta no Pinterest (https://pinimg.com) sem navegador e sem pagar nada
                 try {
-                    const uRss = new URL('https://localhost/images/search');
-                    uRss.hostname = ['www', 'bing', 'com'].join('.');
-                    uRss.searchParams.set('q', tema + ' pinterest');
-                    uRss.searchParams.set('format', 'rss');
-                    uRss.searchParams.set('first', String(offset));
-                    uRss.searchParams.set('count', '35');
-
-                    const { data: xml } = await axios.get(uRss.toString(), {
-                        headers: {
-                            'User-Agent': 'Mozilla/5.0 (compatible; RSSReader/1.0)',
-                            'Accept': 'application/rss+xml, application/xml, text/xml'
-                        },
-                        timeout: 12000
-                    });
-
-                    // Extrai tanto <media:content url="..."> quanto links diretos de imagem no XML
-                    const regexMedia = /url="(https?:\/\/[^"]+)"/g;
-                    let m;
-                    while ((m = regexMedia.exec(xml)) !== null) {
-                        const imgUrl = m[1].replace(/&amp;/g, '&');
-                        if (
-                            !imgUrl.includes('bing.com') &&
-                            !imgUrl.includes('bing.net') &&
-                            !todasUrls.includes(imgUrl)
-                        ) {
-                            todasUrls.push(imgUrl);
+                    const { getImages } = require('pinterest-images-scraper');
+                    const resPin = await getImages(tema);
+                    const listaPin = Array.isArray(resPin) ? resPin : (resPin?.images || resPin?.data || []);
+                    for (const item of listaPin) {
+                        const url = typeof item === 'string' ? item : (item?.url || item?.image || item?.src);
+                        if (url && url.startsWith('http') && !todasUrls.includes(url)) {
+                            todasUrls.push(url);
                         }
                     }
-                } catch (eRss) {
-                    console.log('[pinterest-rss] erro:', eRss.message);
+                } catch (errScr) {
+                    console.log('[pinterest-scraper] aviso:', errScr.message);
                 }
 
-                // Fonte 2 (Fallback): Busca via API pública do Qwant Images (JSON oficial, zero captcha)
+                // 2ª fonte (Fallback direto no HTML público do Pinterest caso o pacote falhe)
                 if (todasUrls.length < 6) {
                     try {
-                        const uQwant = new URL('https://localhost/v3/search/images');
-                        uQwant.hostname = ['api', 'qwant', 'com'].join('.');
-                        uQwant.searchParams.set('count', '30');
-                        uQwant.searchParams.set('q', tema);
-                        uQwant.searchParams.set('t', 'images');
-                        uQwant.searchParams.set('safesearch', '1');
-                        uQwant.searchParams.set('locale', 'pt_BR');
-                        uQwant.searchParams.set('offset', String(offset - 1));
+                        const uPinHtml = new URL('https://localhost/search/pins/');
+                        uPinHtml.hostname = ['www', 'pinterest', 'com'].join('.');
+                        uPinHtml.searchParams.set('q', tema);
+                        uPinHtml.searchParams.set('rs', 'typed');
 
-                        const { data: qData } = await axios.get(uQwant.toString(), {
+                        const { data: htmlPin } = await axios.get(uPinHtml.toString(), {
                             headers: {
-                                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+                                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+                                'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                                'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8'
                             },
                             timeout: 12000
                         });
 
-                        const itens = qData?.data?.result?.items || [];
-                        for (const it of itens) {
-                            const img = it.media || it.thumbnail;
-                            if (img && img.startsWith('http') && !todasUrls.includes(img)) {
-                                todasUrls.push(img);
+                        // Extrai links diretos de imagens de alta qualidade hospedadas no Pinterest (https://pinimg.com)
+                        const regexPinimg = /https:\/\/i\.pinimg\.com\/(?:originals|736x|564x)\/[a-zA-Z0-9/_-]+\.(?:jpg|jpeg|png|webp)/g;
+                        let m;
+                        while ((m = regexPinimg.exec(htmlPin)) !== null) {
+                            const imgUrl = m[0];
+                            if (!todasUrls.includes(imgUrl)) {
+                                todasUrls.push(imgUrl);
                             }
                         }
-                    } catch (eQw) {
-                        console.log('[pinterest-qwant] erro:', eQw.message);
+                    } catch (errHtml) {
+                        console.log('[pinterest-html] aviso:', errHtml.message);
                     }
                 }
 
                 if (todasUrls.length === 0) {
                     registro.pagina = 0;
-                    return responder('❌ Nenhuma imagem encontrada para "' + tema + '".');
+                    return responder('❌ Nenhuma imagem encontrada no Pinterest para "' + tema + '".');
                 }
 
-                // Filtra apenas fotos inéditas que ainda não foram enviadas para este tema
+                // Filtra apenas fotos inéditas que ainda não foram enviadas para este assunto
                 let novas = todasUrls.filter(u => !registro.usadas.has(u));
                 if (novas.length === 0) {
                     registro.usadas.clear();
-                    registro.pagina = 0;
                     novas = [...todasUrls];
                 }
 
-                // Embaralha aleatoriamente (Fisher-Yates) e pega 6 fotos diferentes
+                // Embaralha aleatoriamente (Fisher-Yates) e seleciona 6 fotos diferentes
                 for (let i = novas.length - 1; i > 0; i--) {
                     const j = Math.floor(Math.random() * (i + 1));
                     [novas[i], novas[j]] = [novas[j], novas[i]];
@@ -2030,7 +2009,7 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
                 }
 
                 if (enviadas === 0) {
-                    await responder('❌ Não consegui baixar as imagens encontradas para "' + tema + '". Tente outro termo.');
+                    await responder('❌ Não consegui baixar as imagens do Pinterest para "' + tema + '". Tente outro termo.');
                 }
             } catch (e) {
                 console.log('[pinterest] erro:', e.message);
@@ -2038,7 +2017,6 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
             }
             break;
         }
-
 
 
         case 'ttp': {

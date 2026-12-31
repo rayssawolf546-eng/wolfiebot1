@@ -320,6 +320,24 @@ if (isGroup) getEco().getUser(sender, from);
                 return responder('🎉 *ACERTOU!* @' + normalizarId(sender) + ' adivinhou a bandeira! (+' + PONTOS_JOGO.velha + ' pts)', [sender]);
             }
         }
+    // ===== VERIFICAR JOGO DA BANDEIRA =====
+    if (partidasBandeira.has(from) && !body.startsWith(PREFIXO) && !msg.key.fromMe) {
+        const palpiteRaw = body.trim();
+        if (palpiteRaw.length > 0 && palpiteRaw.length <= 35) {
+            const normStr = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+            const certa = partidasBandeira.get(from);
+            const certoNorm = normStr(typeof certa === 'object' ? certa.nome : certa);
+            const nomeExibir = typeof certa === 'object' ? certa.nome : certa;
+
+            if (normStr(palpiteRaw) === certoNorm) {
+                partidasBandeira.delete(from);
+                try { extras.adicionarPontosJogos(sender, 10); } catch {}
+                return responder('🎉 *ACERTOU!* @' + normalizarId(sender) + ' acertou o país: *' + nomeExibir + '*! (+10 pts)', [sender]);
+            } else {
+                return responder('❌ *ERROU!* @' + normalizarId(sender) + ', não é *' + palpiteRaw + '*. Tente de novo ou use */parar*!', [sender]);
+            }
+        }
+    }
 
         const velhaNum = body.trim();
         if (partidasVelha.has(from)) {

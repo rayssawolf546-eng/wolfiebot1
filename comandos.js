@@ -1905,7 +1905,7 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
         }
 
 
-        case 'pinterest': {
+              case 'pinterest': {
             const tema = args.join(' ');
             if (!tema) return responder('❌ Digite o tema. Ex: */pinterest kiara rei leão*');
             await responder('🔎 Buscando imagens no Pinterest...');
@@ -1914,29 +1914,58 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
                 const chaveTema = tema.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
                 let registro = global.historicoPinterest.get(chaveTema);
                 if (!registro) {
-                    registro = { usadas: new Set(), pagina: 0 };
+                    registro = { usadas: new Set(), bookmark: null };
                     global.historicoPinterest.set(chaveTema, registro);
                 }
 
                 const todasUrls = [];
-                registro.pagina += 1;
 
-                // 1ª fonte: Busca direta no Pinterest (https://pinimg.com) sem navegador e sem pagar nada
+                // Fonte 1: Endpoint interno oficial do Pinterest (retorna JSON direto sem navegador)
                 try {
-                    const { getImages } = require('pinterest-images-scraper');
-                    const resPin = await getImages(tema);
-                    const listaPin = Array.isArray(resPin) ? resPin : (resPin?.images || resPin?.data || []);
-                    for (const item of listaPin) {
-                        const url = typeof item === 'string' ? item : (item?.url || item?.image || item?.src);
-                        if (url && url.startsWith('http') && !todasUrls.includes(url)) {
-                            todasUrls.push(url);
+                    const uPinApi = new URL('https://localhost/resource/BaseSearchResource/get/');
+                    uPinApi.hostname = ['www', 'pinterest', 'com'].join('.');
+                    uPinApi.searchParams.set('source_url', '/search/pins/?q=' + encodeURIComponent(tema));
+                    uPinApi.searchParams.set('data', JSON.stringify({
+                        options: {
+                            query: tema,
+                            scope: 'pins',
+                            page_size: 25,
+                            ...(registro.bookmark ? { bookmarks: [registro.bookmark] } : {})
+                        },
+                        context: {}
+                    }));
+
+                    const { data: pinJson } = await axios.get(uPinApi.toString(), {
+                        headers: {
+                            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+                            'X-Requested-With': 'XMLHttpRequest',
+                            'X-Pinterest-AppState': 'active',
+                            'X-Pinterest-Source-Url': '/search/pins/?q=' + encodeURIComponent(tema),
+                            'Accept': 'application/json, text/javascript, */*; q=0.01',
+                            'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8'
+                        },
+                        timeout: 12000
+                    });
+
+                    const proxBookmark = pinJson?.resource_response?.bookmark;
+                    if (proxBookmark && proxBookmark !== '-end-') {
+                        registro.bookmark = proxBookmark;
+                    } else {
+                        registro.bookmark = null;
+                    }
+
+                    const resultados = pinJson?.resource_response?.data?.results || [];
+                    for (const item of resultados) {
+                        const orig = item?.images?.orig?.url || item?.images?.['736x']?.url || item?.images?.['564x']?.url;
+                        if (orig && orig.startsWith('http') && !todasUrls.includes(orig)) {
+                            todasUrls.push(orig);
                         }
                     }
-                } catch (errScr) {
-                    console.log('[pinterest-scraper] aviso:', errScr.message);
+                } catch (eApi) {
+                    console.log('[pinterest-api] aviso:', eApi.message);
                 }
 
-                // 2ª fonte (Fallback direto no HTML público do Pinterest caso o pacote falhe)
+                // Fonte 2 (Fallback): Extrai links diretos https://pinimg.com do HTML público de busca do Pinterest
                 if (todasUrls.length < 6) {
                     try {
                         const uPinHtml = new URL('https://localhost/search/pins/');
@@ -1953,7 +1982,6 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
                             timeout: 12000
                         });
 
-                        // Extrai links diretos de imagens de alta qualidade hospedadas no Pinterest (https://pinimg.com)
                         const regexPinimg = /https:\/\/i\.pinimg\.com\/(?:originals|736x|564x)\/[a-zA-Z0-9/_-]+\.(?:jpg|jpeg|png|webp)/g;
                         let m;
                         while ((m = regexPinimg.exec(htmlPin)) !== null) {
@@ -1962,17 +1990,17 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
                                 todasUrls.push(imgUrl);
                             }
                         }
-                    } catch (errHtml) {
-                        console.log('[pinterest-html] aviso:', errHtml.message);
+                    } catch (eHtml) {
+                        console.log('[pinterest-html] aviso:', eHtml.message);
                     }
                 }
 
                 if (todasUrls.length === 0) {
-                    registro.pagina = 0;
+                    registro.bookmark = null;
                     return responder('❌ Nenhuma imagem encontrada no Pinterest para "' + tema + '".');
                 }
 
-                // Filtra apenas fotos inéditas que ainda não foram enviadas para este assunto
+                // Filtra apenas fotos inéditas que ainda não foram enviadas para este tema
                 let novas = todasUrls.filter(u => !registro.usadas.has(u));
                 if (novas.length === 0) {
                     registro.usadas.clear();
@@ -2017,6 +2045,7 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
             }
             break;
         }
+
 
 
         case 'ttp': {

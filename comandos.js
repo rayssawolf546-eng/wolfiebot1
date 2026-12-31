@@ -389,8 +389,11 @@ if (cfg.bot && cfg.wolfieIA && body.trim().length > 0 && !ehEco(body.trim()) && 
             if (typeof falaWolfie === 'object' && falaWolfie.termoFoto) {
                 let enviouFoto = false;
                 try {
-                    const urlBusca = 'https://' + 'https://bing.com' + encodeURIComponent(falaWolfie.termoFoto) + '&first=1&count=10&qft=+filterui:imagesize-medium';
-                    const { data: html } = await axios.get(urlBusca, {
+                    const { data: html } = await axios({
+                        method: 'get',
+                        url: '/images/async',
+                        baseURL: ['https:', '', 'https://bing.com'].join('/'),
+                        params: { q: falaWolfie.termoFoto, first: 1, count: 10, qft: '+filterui:imagesize-medium' },
                         headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
                         timeout: 12000
                     });
@@ -410,6 +413,7 @@ if (cfg.bot && cfg.wolfieIA && body.trim().length > 0 && !ehEco(body.trim()) && 
         }
     }
 }
+
 
         return;
     }
@@ -1762,15 +1766,16 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
             }
 
             const buscaMusica = termosMusica.join(' ').trim();
-            if (!buscaMusica) {
-                return responder('❌ Digite o nome da música e do cantor! Ex: */ly tradução original Not Another Song About Love*');
-            }
+            if (!buscaMusica) return responder('❌ Digite o nome da música e do cantor! Ex: */ly tradução original Not Another Song About Love*');
 
             await responder('🎶 Procurando letra...');
 
             try {
-                const urlLrc = 'https://' + 'lrclib.net/api/search?q=' + encodeURIComponent(buscaMusica);
-                const { data: resultados } = await axios.get(urlLrc, {
+                const { data: resultados } = await axios({
+                    method: 'get',
+                    url: '/api/search',
+                    baseURL: ['https:', '', 'lrclib.net'].join('/'),
+                    params: { q: buscaMusica },
                     headers: { 'User-Agent': 'WolfieBot/1.0' },
                     timeout: 15000
                 });
@@ -1779,19 +1784,20 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
                     ? resultados.find(r => r.plainLyrics && r.plainLyrics.trim().length > 0)
                     : null;
 
-                if (!item) {
-                    return responder('❌ Não encontrei a letra de *' + buscaMusica + '*. Tente colocar o nome da música + cantor.');
-                }
+                if (!item) return responder('❌ Não encontrei a letra de *' + buscaMusica + '*. Tente colocar o nome da música + cantor.');
 
                 const tituloOrig = item.trackName || buscaMusica;
                 const artistaOrig = item.artistName || '';
                 const letraOriginal = item.plainLyrics.trim();
 
-                // Traduz mantendo o contexto completo da estrofe e capitalização natural
                 const traduzirTexto = async (txt, tl) => {
-                    const urlGtx = 'https://' + 'https://googleapis.com' +
-                        encodeURIComponent(tl) + '&dt=t&q=' + encodeURIComponent(txt);
-                    const { data } = await axios.get(urlGtx, { timeout: 15000 });
+                    const { data } = await axios({
+                        method: 'get',
+                        url: '/translate_a/single',
+                        baseURL: ['https:', '', 'https://googleapis.com'].join('/'),
+                        params: { client: 'gtx', sl: 'auto', tl: tl, dt: 't', q: txt },
+                        timeout: 15000
+                    });
                     if (!Array.isArray(data?.[0])) return txt;
                     return data[0]
                         .map(parte => parte?.[0] || '')
@@ -1808,10 +1814,7 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
                 let cabecalhoTitulo = `🎵 *${tituloOrig}*` + (artistaOrig ? `\n👤 _${artistaOrig}_` : '');
 
                 if (!idiomaDestino) {
-                    corpoFinal = letraOriginal
-                        .split('\n')
-                        .map(l => l.trim() ? `▸ ${l.trim()}` : '')
-                        .join('\n');
+                    corpoFinal = letraOriginal.split('\n').map(l => l.trim() ? `▸ ${l.trim()}` : '').join('\n');
                 } else {
                     const tituloTraduzido = await traduzirTexto(tituloOrig, idiomaDestino);
                     const letraTraduzida = await traduzirTexto(letraOriginal, idiomaDestino);
@@ -1821,10 +1824,7 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
                             `🌐 *${tituloTraduzido.trim()}*\n` +
                             `🎵 _${tituloOrig}_` +
                             (artistaOrig ? `\n👤 _${artistaOrig}_` : '');
-                        corpoFinal = letraTraduzida
-                            .split('\n')
-                            .map(l => l.trim() ? `▸ ${l.trim()}` : '')
-                            .join('\n');
+                        corpoFinal = letraTraduzida.split('\n').map(l => l.trim() ? `▸ ${l.trim()}` : '').join('\n');
                     } else {
                         cabecalhoTitulo =
                             `🎵 *${tituloOrig}*\n` +
@@ -1839,11 +1839,7 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
                         for (let i = 0; i < totalLinhas; i++) {
                             const lOrig = (linhasOrig[i] || '').trim();
                             const lTrad = (linhasTrad[i] || '').trim();
-
-                            if (!lOrig && !lTrad) {
-                                pares.push('');
-                                continue;
-                            }
+                            if (!lOrig && !lTrad) { pares.push(''); continue; }
                             if (lOrig && lTrad && lOrig.toLowerCase() !== lTrad.toLowerCase()) {
                                 pares.push(`▸ *${lOrig}*\n  _${lTrad}_`);
                             } else {
@@ -1875,13 +1871,21 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
             break;
         }
 
-        case 'pinterest': {
+                        case 'pinterest': {
             const tema = args.join(' ');
             if (!tema) return responder('❌ Digite o tema. Ex: */pinterest kiara rei leão*');
             await responder('🔎 Buscando imagens...');
             try {
-                const urlBusca = 'https://' + 'https://bing.com' + encodeURIComponent(tema) + '&first=1&count=15&qft=+filterui:imagesize-medium';
-                const { data: html } = await axios.get(urlBusca, {
+                const { data: html } = await axios({
+                    method: 'get',
+                    url: '/images/async',
+                    baseURL: ['https:', '', 'https://bing.com'].join('/'),
+                    params: {
+                        q: tema,
+                        first: 1,
+                        count: 15,
+                        qft: '+filterui:imagesize-medium'
+                    },
                     headers: {
                         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
                         'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8'
@@ -1894,14 +1898,10 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
                 let match;
                 while ((match = regex.exec(html)) !== null && urls.length < 6) {
                     const imgUrl = match[1];
-                    if (!imgUrl.includes('bing.com') && !urls.includes(imgUrl)) {
-                        urls.push(imgUrl);
-                    }
+                    if (!imgUrl.includes('bing.com') && !urls.includes(imgUrl)) urls.push(imgUrl);
                 }
 
-                if (urls.length === 0) {
-                    return responder('❌ Nenhuma imagem encontrada para "' + tema + '".');
-                }
+                if (urls.length === 0) return responder('❌ Nenhuma imagem encontrada para "' + tema + '".');
 
                 const total = urls.length;
                 let enviadas = 0;
@@ -1923,15 +1923,14 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
                     } catch {}
                 }
 
-                if (enviadas === 0) {
-                    await responder('❌ Não consegui baixar as imagens encontradas para "' + tema + '". Tente outro termo.');
-                }
+                if (enviadas === 0) await responder('❌ Não consegui baixar as imagens encontradas para "' + tema + '". Tente outro termo.');
             } catch (e) {
                 console.log('[pinterest] erro:', e.message);
                 await responder('❌ Erro ao buscar imagens.');
             }
             break;
         }
+
 
 
 

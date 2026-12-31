@@ -159,7 +159,6 @@ FORMATO
     return intro + base + extraPerso + extraPoly + extraFiltro;
 }
 
-// 🔑 Pós-processamento rigoroso: corrige qualquer escorregão de gênero da IA
 function corrigirTratamento(resposta, genero) {
     if (!resposta) return resposta;
     let r = resposta;
@@ -177,8 +176,8 @@ function corrigirTratamento(resposta, genero) {
         r = r.replace(/\bcansada\b/gi, 'cansado');
         r = r.replace(/\bmorta\b/gi, 'morto');
         r = r.replace(/\bchata\b/gi, 'chato');
-r = r.replace(/\bperdida\b/gi, 'perdido');
-r = r.replace(/\bsozinha\b/gi, 'sozinho');
+        r = r.replace(/\bperdida\b/gi, 'perdido');
+        r = r.replace(/\bsozinha\b/gi, 'sozinho');
 r = r.replace(/\bmaluca\b/gi, 'maluco');
 r = r.replace(/\bdoida\b/gi, 'doido');
 r = r.replace(/\bboba\b/gi, 'bobo');
@@ -218,7 +217,6 @@ const generoNorm = normalizarGenero(genero);
 const prompt = montarPrompt(nomeUsuario, perso, poly, filtro, generoNorm);
 const hist = getHistorico(from, prompt);
 hist[0].content = prompt;
-// Etiqueta o gênero diretamente na mensagem do usuário para a IA nunca esquecer
 const tagGen = generoNorm === 'male' ? ' [usuário: homem/masculino]' : (generoNorm === 'female' ? ' [usuário: mulher/feminino]' : '');
 hist.push({ role: 'user', content: (nomeUsuario || 'usuário') + tagGen + ': ' + mensagem });
 podar(hist, LIMITE_HISTORICO);
@@ -263,3 +261,5 @@ const f = FALLBACKS[Math.floor(Math.random() * FALLBACKS.length)];
 marcarEco(f);
 return f;
 }
+}
+module.exports = { responderComoWolfie, estaBloqueado, desbloquear, bloquear };

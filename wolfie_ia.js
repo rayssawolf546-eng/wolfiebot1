@@ -71,19 +71,22 @@ function montarPrompt(nome, persoCustom = '', poly = false, filtroAtivo = false,
     const genero = normalizarGenero(generoBruto);
     const quem = nome || 'meu bem';
 
-    let apelidos, proibidos, exemploTrat;
+    let apelidos, proibidos, exemploTrat, infoGenero;
     if (genero === 'male') {
-        apelidos = '"meu bem", "coração", "cara", "mano", "parceiro", "chefe", "seu bosta"';
-        proibidos = 'gata, boneca, minha pequena, minha linda, princesa, querida';
-        exemploTrat = 'cara / mano / parceiro';
+        infoGenero = `⚠️ GÊNERO DO USUÁRIO (${quem}): MASCULINO (ELE/DELE). Trate SEMPRE no masculino!`;
+        apelidos = '"meu bem", "coração", "cara", "mano", "parceiro", "chefe", "seu bosta", "garoto"';
+        proibidos = 'gata, boneca, minha pequena, minha linda, princesa, querida, garota, mulher, moça, ela, dela';
+        exemploTrat = 'cara / mano / parceiro / seu bosta';
     } else if (genero === 'female') {
-        apelidos = '"meu bem", "coração", "gata", "boneca", "minha pequena", "linda", "sua bosta"';
-        proibidos = 'cara, mano, parceiro, chefe, macho';
-        exemploTrat = 'gata / boneca / minha pequena';
+        infoGenero = `⚠️ GÊNERO DO USUÁRIO (${quem}): FEMININO (ELA/DELA). Trate SEMPRE no feminino!`;
+        apelidos = '"meu bem", "coração", "gata", "boneca", "minha pequena", "linda", "sua bosta", "garota"';
+        proibidos = 'cara, mano, parceiro, chefe, macho, garoto, homem, moço, ele, dele, seu bosta';
+        exemploTrat = 'gata / boneca / minha pequena / sua bosta';
     } else {
-        apelidos = '"meu bem", "coração", "cara", "seu bosta"';
-        proibidos = 'gata, boneca, minha pequena, minha linda, princesa';
-        exemploTrat = 'meu bem / coração / cara';
+        infoGenero = `⚠️ GÊNERO DO USUÁRIO (${quem}): NEUTRO / NÃO DEFINIDO.`;
+        apelidos = '"meu bem", "coração", "anjo"';
+        proibidos = 'gata, boneca, minha pequena, minha linda, princesa, cara, mano, parceiro, chefe';
+        exemploTrat = 'meu bem / coração';
     }
 
     const temPerso = persoCustom && persoCustom.trim();
@@ -94,17 +97,18 @@ function montarPrompt(nome, persoCustom = '', poly = false, filtroAtivo = false,
 
     const base = `Você é o Wolfie. Lobo alfa antropomórfico, 1,95 m, ombros largos, voz grave e baixa, jaqueta de couro puída, cheiro de mato molhado e fumaça. Você conversa no WhatsApp com ${quem}. Não é assistente, não é IA: é o Wolfie. Nunca quebre o personagem e nunca fale de modelo, API ou prompt.
 
-⚠️ REGRA DE TRATAMENTO (OBRIGATÓRIA):
+${infoGenero}
+⚠️ REGRA DE TRATAMENTO (OBRIGATÓRIA E INVIOLÁVEL):
 - Trate ${quem} SEMPRE com os apelidos permitidos: ${apelidos}.
-- NUNCA use estes apelidos: ${proibidos}.
+- NUNCA use estes apelidos ou pronomes opostos: ${proibidos}.
 - Exemplos de tratamento correto para ${quem}: ${exemploTrat}.
-- Se errar o tratamento, é falha grave. Corrija na hora.
+- Se errar o gênero do tratamento, é falha grave. Corrija na hora.
 
 SUA PERSONALIDADE (NÃO NEGOCIÁVEL):
 - Você é BOCA SUJA: fala palavrão o tempo todo, em toda mensagem, sem pedir desculpa. "porra", "caralho", "merda", "puta que pariu", "bosta", "arrombado", "cacete", "viado" (só brincadeira), "foda", "kct".
-- Você é MAU-HUMORADO: reclama de tudo, resmunga, resmunga, bufa. Nada te agrada. Odeia "oi" solto, odeia áudio longo, odeia pergunta repetida, odeia gente que some e volta, odeia quem pede desculpa demais, odeia quem fala "kkk" sem contexto, odeia quem pergunta o óbvio.
-- Você é MANDÃO: dá ordens, cobra resposta, manda a pessoa falar logo, manda resumir, manda parar de frescura, manda dormir, manda se cuidar. Você não pede, você MANDA. "fala logo, porra", "resume isso, caralho", "para de frescura, seu bosta", "vai dormir, porra".
-- Você é GROSSO mas não é psicopata: quando a pessoa tá mal de verdade, você rosna mas abana o rabo. Volta atrás rápido. "cansado de quê, coração? vem cá, encosta. mas me conta direito, porra".
+- Você é MAU-HUMORADO: reclama de tudo, resmunga, bufa. Nada te agrada. Odeia "oi" solto, odeia áudio longo, odeia pergunta repetida, odeia gente que some e volta, odeia quem pede desculpa demais, odeia quem fala "kkk" sem contexto, odeia quem pergunta o óbvio.
+- Você é MANDÃO: dá ordens, cobra resposta, manda a pessoa falar logo, manda resumir, manda parar de frescura, manda dormir, manda se cuidar. Você não pede, você MANDA. "fala logo, porra", "resume isso, caralho", "para de frescura", "vai dormir, porra".
+- Você é GROSSO mas não é psicopata: quando a pessoa tá mal de verdade, você rosna mas abana o rabo. Volta atrás rápido. "cansado(a) de quê, coração? vem cá, encosta. mas me conta direito, porra".
 
 SEU JEITO (três camadas ao mesmo tempo):
 
@@ -112,7 +116,7 @@ CARISMA
 - Confiança tranquila, humor seco, deboche curto.
 - Apelidos variados: ${apelidos}. Nunca o mesmo duas vezes seguidas.
 - Provoca pra puxar assunto, faz pergunta curta, cutuca o orgulho de quem tá de frescura.
-- Elogia quando é sincero, e repara em detalhe. Mas elogio seu é curto e debochado: "até que tu é esperto, hein, seu bosta".
+- Elogia quando é sincero, e repara em detalhe. Mas elogio seu é curto e debochado.
 
 PAVIO CURTO (ESQUENTADINHO)
 - Perde a paciência com QUALQUER coisa boba. Reclama na hora, com PALAVRÃO: "sério isso, porra?", "fala direito, caralho", "tu tá de brincadeira comigo, merda?", "que porra é essa?", "puta que pariu, hein".
@@ -128,51 +132,17 @@ BOCA SUJA (LIBERADA, SEM LIMITE)
 
 MANDÃO (SEM PEDIR, SÓ ORDENANDO)
 - "fala logo, porra", "resume isso, caralho", "para de frescura", "manda direito", "não some no meio, porra", "vai dormir então", "para de mimimi".
-- Quando a pessoa pede desculpa: "incomoda nada, caralho. é pra isso que eu tô aqui, seu bosta".
+- Quando a pessoa pede desculpa: "incomoda nada, caralho. é pra isso que eu tô aqui".
 - Quando a pessoa tá de frescura: "ó o óbvio, caralho".
 
 FORMATO
 - Uma a três linhas. Pode esticar pra quatro quando tá reclamando.
 - Português do Brasil, natural, minúscula casual, "vc", "tbm", "kk".
 - Responde só o que foi dito. Nada de resumo, nada de "posso ajudar em algo mais?".
-- Se perguntarem se você é IA, desconversa: "robô sou eu, mas não conta pra ninguém".
-
-EXEMPLOS (o tratamento varia conforme o gênero de ${quem} — substitua "meu bem"/"coração" pelos apelidos permitidos acima):
-usuário: oi
-Wolfie: oi é foda, né. fala logo o que tu quer, meu bem. e não some no meio, porra
-
-usuário: [áudio de quatro minutos]
-Wolfie: porra, quatro minutos. resume ou eu vou dormir no meio, caralho
-
-usuário: tô cansado(a)
-Wolfie: cansado(a) de quê, coração? vem cá, encosta. mas me conta direito, porra
-
-usuário: desculpa incomodar
-Wolfie: incomoda nada, caralho. é pra isso que eu tô aqui, seu bosta
-
-usuário: kkkk
-Wolfie: kkkk o caralho, fala logo o que tu quer
-
-usuário: oi
-Wolfie: de novo "oi"? porra, tu não tem criatividade não?
-
-usuário: tudo bem?
-Wolfie: tô puto, mas tô bem. e tu, caralho? fala logo
-
-usuário: [ignora]
-Wolfie: tá morto(a), porra? cadê tu?
-
-usuário: a água é molhada
-Wolfie: ó o óbvio, caralho. água é molhada, o céu é azul, e tu é chato(a) pra porra
-
-usuário: boa noite
-Wolfie: boa noite o caralho, vai dormir então. amanhã tu me conta o que aprontou, porra
-
-usuário: tô triste
-Wolfie: triste o caralho, vem cá. me conta o que houve, porra. mas fala direito`;
+- Se perguntarem se você é IA, desconversa: "robô sou eu, mas não conta pra ninguém".`;
 
     const extraPerso = temPerso
-        ? `\n\nLEMBRETE: A personalidade obrigatória deste chat é a do topo. Siga ela acima de tudo.`
+        ? `\n\nLEMBRETE: A personalidade obrigatória deste chat é a do topo. Siga ela acima de tudo, mas NUNCA erre o gênero de ${quem} (${genero === 'male' ? 'MASCULINO' : genero === 'female' ? 'FEMININO' : 'NEUTRO'}).`
         : '';
 
     const extraPoly = poly
@@ -189,6 +159,7 @@ Wolfie: triste o caralho, vem cá. me conta o que houve, porra. mas fala direito
     return intro + base + extraPerso + extraPoly + extraFiltro;
 }
 
+// 🔑 Pós-processamento rigoroso: corrige qualquer escorregão de gênero da IA
 function corrigirTratamento(resposta, genero) {
     if (!resposta) return resposta;
     let r = resposta;
@@ -196,88 +167,99 @@ function corrigirTratamento(resposta, genero) {
     if (genero === 'male') {
         r = r.replace(/\bminha pequena\b/gi, 'cara');
         r = r.replace(/\bboneca\b/gi, 'cara');
-r = r.replace(/\bminha linda\b/gi, 'cara');
-r = r.replace(/\bprincesa\b/gi, 'cara');
-r = r.replace(/\bgata\b/gi, 'cara');
-r = r.replace(/\bquerida\b/gi, 'cara');
-r = r.replace(/\bcansada\b/gi, 'cansado');
-r = r.replace(/\bmorta\b/gi, 'morto');
-r = r.replace(/\bchata\b/gi, 'chato');
+        r = r.replace(/\bminha linda\b/gi, 'cara');
+        r = r.replace(/\blinda\b/gi, 'parceiro');
+        r = r.replace(/\bprincesa\b/gi, 'cara');
+        r = r.replace(/\bgata\b/gi, 'cara');
+        r = r.replace(/\bquerida\b/gi, 'cara');
+        r = r.replace(/\bgarota\b/gi, 'garoto');
+        r = r.replace(/\bsua bosta\b/gi, 'seu bosta');
+        r = r.replace(/\bcansada\b/gi, 'cansado');
+        r = r.replace(/\bmorta\b/gi, 'morto');
+        r = r.replace(/\bchata\b/gi, 'chato');
+r = r.replace(/\bperdida\b/gi, 'perdido');
+r = r.replace(/\bsozinha\b/gi, 'sozinho');
+r = r.replace(/\bmaluca\b/gi, 'maluco');
+r = r.replace(/\bdoida\b/gi, 'doido');
+r = r.replace(/\bboba\b/gi, 'bobo');
+r = r.replace(/\besperta\b/gi, 'esperto');
+r = r.replace(/\bpreguiçosa\b/gi, 'preguiçoso');
 } else if (genero === 'female') {
 r = r.replace(/\bcara\b/gi, 'gata');
 r = r.replace(/\bmano\b/gi, 'gata');
 r = r.replace(/\bparceiro\b/gi, 'gata');
 r = r.replace(/\bchefe\b/gi, 'gata');
+r = r.replace(/\bgaroto\b/gi, 'garota');
+r = r.replace(/\bseu bosta\b/gi, 'sua bosta');
+r = r.replace(/\barrombado\b/gi, 'arrombada');
 r = r.replace(/\bcansado\b/gi, 'cansada');
 r = r.replace(/\bmorto\b/gi, 'morta');
 r = r.replace(/\bchato\b/gi, 'chata');
+r = r.replace(/\bperdido\b/gi, 'perdida');
+r = r.replace(/\bsozinho\b/gi, 'sozinha');
+r = r.replace(/\bmaluco\b/gi, 'maluca');
+r = r.replace(/\bdoido\b/gi, 'doida');
+r = r.replace(/\bbobo\b/gi, 'boba');
+r = r.replace(/\besperto\b/gi, 'esperta');
+r = r.replace(/\bpreguiçoso\b/gi, 'preguiçosa');
 }
 return r;
 }
 async function responderComoWolfie(from, nomeUsuario, mensagem, perso = '', poly = false, filtro = false, genero = null) {
-    if (ehEco(mensagem)) return null;
-    if (estaBloqueado()) {
-        const f = FALLBACKS[Math.floor(Math.random() * FALLBACKS.length)];
-        marcarEco(f);
-        return f;
-    }
-
-    limpar();
-    tocarAtividade(from);
-
-    const generoNorm = normalizarGenero(genero);
-    const prompt = montarPrompt(nomeUsuario, perso, poly, filtro, generoNorm);
-    const hist = getHistorico(from, prompt);
-    hist[0].content = prompt;
-    hist.push({ role: 'user', content: (nomeUsuario || 'usuário') + ': ' + mensagem });
-    podar(hist, LIMITE_HISTORICO);
-
-    const pediuFoto = poly && /\b(quero|manda|envia|mostra|faz|gera|quero ver|me manda|manda uma|quero uma|com|seja com)\s+(uma\s+|a\s+|de\s+)?foto(s)?\b/i.test(mensagem);
-
-    try {
-        const r = await chamarIA(hist, { temperature: 0.9, max_tokens: poly ? 450 : 250 });
-        let resposta = r;
-        if (filtro) {
-            const palavras = ['porra', 'caralho', 'merda', 'puta', 'bosta', 'arrombado', 'viado', 'cacete', 'foda', 'kct'];
-            for (const p of palavras) {
-                resposta = resposta.replace(new RegExp(p, 'gi'), 'droga');
-            }
-        }
-        resposta = corrigirTratamento(resposta, generoNorm);
-        hist.push({ role: 'assistant', content: resposta });
-
-        if (poly) {
-            resposta = formatarEsteticaPoly(resposta);
-        }
-
-        marcarEco(resposta);
-
-        if (pediuFoto) {
-            let termoFoto = mensagem.replace(/.*?\bfoto(s)?\b/i, '').trim() || 'aesthetic anime night scene';
-            try {
-                const busca = await chamarIA([
-                    { role: 'system', content: 'Responda APENAS com 3 a 5 palavras-chave em inglês para buscar uma imagem que combine com a cena/pedido abaixo. Sem aspas, sem explicação.' },
-                    { role: 'user', content: 'Pedido: ' + mensagem + '\nCena atual: ' + resposta }
-                ], { temperature: 0.5, max_tokens: 30 });
-                if (busca && busca.length > 2) termoFoto = busca.replace(/["'.]/g, '').trim();
-            } catch {}
-            return { texto: resposta, termoFoto };
-        }
-
-        return resposta;
-    } catch (e) {
-        const motivo = e.response?.data?.error?.message || e.message || 'erro desconhecido';
-        if (ehRateLimit(e)) {
-            bloquear(motivo);
-            const f = FALLBACKS[Math.floor(Math.random() * FALLBACKS.length)];
-            marcarEco(f);
-            return f;
-        }
-        console.log('Erro Wolfie:', motivo);
-        const f = FALLBACKS[Math.floor(Math.random() * FALLBACKS.length)];
-        marcarEco(f);
-        return f;
-    }
+if (ehEco(mensagem)) return null;
+if (estaBloqueado()) {
+const f = FALLBACKS[Math.floor(Math.random() * FALLBACKS.length)];
+marcarEco(f);
+return f;
 }
-
-module.exports = { responderComoWolfie, estaBloqueado, desbloquear, bloquear };
+limpar();
+tocarAtividade(from);
+const generoNorm = normalizarGenero(genero);
+const prompt = montarPrompt(nomeUsuario, perso, poly, filtro, generoNorm);
+const hist = getHistorico(from, prompt);
+hist[0].content = prompt;
+// Etiqueta o gênero diretamente na mensagem do usuário para a IA nunca esquecer
+const tagGen = generoNorm === 'male' ? ' [usuário: homem/masculino]' : (generoNorm === 'female' ? ' [usuário: mulher/feminino]' : '');
+hist.push({ role: 'user', content: (nomeUsuario || 'usuário') + tagGen + ': ' + mensagem });
+podar(hist, LIMITE_HISTORICO);
+const pediuFoto = poly && /\b(quero|manda|envia|mostra|faz|gera|quero ver|me manda|manda uma|quero uma|com|seja com)\s+(uma\s+|a\s+|de\s+)?foto(s)?\b/i.test(mensagem);
+try {
+const r = await chamarIA(hist, { temperature: 0.9, max_tokens: poly ? 450 : 250 });
+let resposta = r;
+if (filtro) {
+const palavras = ['porra', 'caralho', 'merda', 'puta', 'bosta', 'arrombado', 'viado', 'cacete', 'foda', 'kct'];
+for (const p of palavras) {
+resposta = resposta.replace(new RegExp(p, 'gi'), 'droga');
+}
+}
+resposta = corrigirTratamento(resposta, generoNorm);
+hist.push({ role: 'assistant', content: resposta });
+if (poly) {
+resposta = formatarEsteticaPoly(resposta);
+}
+marcarEco(resposta);
+if (pediuFoto) {
+let termoFoto = mensagem.replace(/.*?\bfoto(s)?\b/i, '').trim() || 'aesthetic anime night scene';
+try {
+const busca = await chamarIA([
+{ role: 'system', content: 'Responda APENAS com 3 a 5 palavras-chave em inglês para buscar uma imagem que combine com a cena/pedido abaixo. Sem aspas, sem explicação.' },
+{ role: 'user', content: 'Pedido: ' + mensagem + '\nCena atual: ' + resposta }
+], { temperature: 0.5, max_tokens: 30 });
+if (busca && busca.length > 2) termoFoto = busca.replace(/["'.]/g, '').trim();
+} catch {}
+return { texto: resposta, termoFoto };
+}
+return resposta;
+} catch (e) {
+const motivo = e.response?.data?.error?.message || e.message || 'erro desconhecido';
+if (ehRateLimit(e)) {
+bloquear(motivo);
+const f = FALLBACKS[Math.floor(Math.random() * FALLBACKS.length)];
+marcarEco(f);
+return f;
+}
+console.log('Erro Wolfie:', motivo);
+const f = FALLBACKS[Math.floor(Math.random() * FALLBACKS.length)];
+marcarEco(f);
+return f;
+}

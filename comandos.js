@@ -1907,64 +1907,107 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
 
         case 'pinterest': {
             const tema = args.join(' ');
-            if (!tema) return responder('❌ Digite o tema. Ex: */pinterest kiros*');
+            if (!tema) return responder('❌ Digite o tema. Ex: */pinterest kiara rei leão*');
             await responder('🔎 Buscando imagens...');
-            let browser = null;
             try {
-                const puppeteer = require('puppeteer-core');
+                if (!global.historicoPinterest) global.historicoPinterest = new Map();
+                const chaveTema = tema.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+                let registro = global.historicoPinterest.get(chaveTema);
+                if (!registro) {
+                    registro = { usadas: new Set(), pagina: 0 };
+                    global.historicoPinterest.set(chaveTema, registro);
+                }
 
-                // Localiza o Chromium já instalado no servidor
-                let chromeBin = '/usr/bin/google-chrome';
-                const pastasPw = ['/ms-playwright', '/root/.cache/ms-playwright'];
-                for (const basePw of pastasPw) {
-                    if (fs.existsSync(basePw)) {
-                        const dirs = fs.readdirSync(basePw).filter(d => d.startsWith('chromium'));
-                        for (const dir of dirs) {
-                            const bin = path.join(basePw, dir, 'chrome-linux', 'chrome');
-                            if (fs.existsSync(bin)) { chromeBin = bin; break; }
+                const todasUrls = [];
+                const offset = (registro.pagina * 25) + 1;
+                registro.pagina += 1;
+
+                // Fonte 1: Endpoint RSS oficial do Bing Imagens (leve, rápido e sem bloqueio de IP)
+                try {
+                    const uRss = new URL('https://localhost/images/search');
+                    uRss.hostname = ['www', 'bing', 'com'].join('.');
+                    uRss.searchParams.set('q', tema + ' pinterest');
+                    uRss.searchParams.set('format', 'rss');
+                    uRss.searchParams.set('first', String(offset));
+                    uRss.searchParams.set('count', '35');
+
+                    const { data: xml } = await axios.get(uRss.toString(), {
+                        headers: {
+                            'User-Agent': 'Mozilla/5.0 (compatible; RSSReader/1.0)',
+                            'Accept': 'application/rss+xml, application/xml, text/xml'
+                        },
+                        timeout: 12000
+                    });
+
+                    // Extrai tanto <media:content url="..."> quanto links diretos de imagem no XML
+                    const regexMedia = /url="(https?:\/\/[^"]+)"/g;
+                    let m;
+                    while ((m = regexMedia.exec(xml)) !== null) {
+                        const imgUrl = m[1].replace(/&amp;/g, '&');
+                        if (
+                            !imgUrl.includes('bing.com') &&
+                            !imgUrl.includes('bing.net') &&
+                            !todasUrls.includes(imgUrl)
+                        ) {
+                            todasUrls.push(imgUrl);
                         }
+                    }
+                } catch (eRss) {
+                    console.log('[pinterest-rss] erro:', eRss.message);
+                }
+
+                // Fonte 2 (Fallback): Busca via API pública do Qwant Images (JSON oficial, zero captcha)
+                if (todasUrls.length < 6) {
+                    try {
+                        const uQwant = new URL('https://localhost/v3/search/images');
+                        uQwant.hostname = ['api', 'qwant', 'com'].join('.');
+                        uQwant.searchParams.set('count', '30');
+                        uQwant.searchParams.set('q', tema);
+                        uQwant.searchParams.set('t', 'images');
+                        uQwant.searchParams.set('safesearch', '1');
+                        uQwant.searchParams.set('locale', 'pt_BR');
+                        uQwant.searchParams.set('offset', String(offset - 1));
+
+                        const { data: qData } = await axios.get(uQwant.toString(), {
+                            headers: {
+                                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+                            },
+                            timeout: 12000
+                        });
+
+                        const itens = qData?.data?.result?.items || [];
+                        for (const it of itens) {
+                            const img = it.media || it.thumbnail;
+                            if (img && img.startsWith('http') && !todasUrls.includes(img)) {
+                                todasUrls.push(img);
+                            }
+                        }
+                    } catch (eQw) {
+                        console.log('[pinterest-qwant] erro:', eQw.message);
                     }
                 }
 
-                browser = await puppeteer.launch({
-                    executablePath: chromeBin,
-                    headless: true,
-                    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--single-process']
-                });
-
-                const page = await browser.newPage();
-                await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36');
-
-                const uBusca = new URL('https://localhost/images/search');
-                uBusca.hostname = ['www', 'bing', 'com'].join('.');
-                uBusca.searchParams.set('q', tema + ' pinterest');
-
-                await page.goto(uBusca.toString(), { waitUntil: 'domcontentloaded', timeout: 20000 });
-                await new Promise(r => setTimeout(r, 1500));
-
-                const urls = await page.evaluate(() => {
-                    const encontradas = [];
-                    const links = document.querySelectorAll('a.iusc');
-                    for (const a of links) {
-                        try {
-                            const meta = JSON.parse(a.getAttribute('m') || '{}');
-                            if (meta.murl && meta.murl.startsWith('http') && !encontradas.includes(meta.murl)) {
-                                encontradas.push(meta.murl);
-                                if (encontradas.length >= 6) break;
-                            }
-                        } catch {}
-                    }
-                    return encontradas;
-                });
-
-                await browser.close();
-                browser = null;
-
-                if (!urls || urls.length === 0) {
+                if (todasUrls.length === 0) {
+                    registro.pagina = 0;
                     return responder('❌ Nenhuma imagem encontrada para "' + tema + '".');
                 }
 
-                const total = urls.length;
+                // Filtra apenas fotos inéditas que ainda não foram enviadas para este tema
+                let novas = todasUrls.filter(u => !registro.usadas.has(u));
+                if (novas.length === 0) {
+                    registro.usadas.clear();
+                    registro.pagina = 0;
+                    novas = [...todasUrls];
+                }
+
+                // Embaralha aleatoriamente (Fisher-Yates) e pega 6 fotos diferentes
+                for (let i = novas.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [novas[i], novas[j]] = [novas[j], novas[i]];
+                }
+                const selecionadas = novas.slice(0, 6);
+
+                const total = selecionadas.length;
                 let enviadas = 0;
 
                 for (let i = 0; i < total; i++) {
@@ -1977,21 +2020,25 @@ aluguel: { titulo: '🔒 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', texto: '/connect ➔ Ver
                             `        🌙 𝑊𝑜𝑙𝑓𝑖𝑒 𝐺𝑎𝑙𝑙𝑒𝑟𝑦`;
 
                         await sock.sendMessage(from, {
-                            image: { url: urls[i] },
+                            image: { url: selecionadas[i] },
                             caption: legendaEstilosa
                         }, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_TIMEOUT });
+
+                        registro.usadas.add(selecionadas[i]);
                         enviadas++;
                     } catch {}
                 }
 
-                if (enviadas === 0) await responder('❌ Não consegui baixar as imagens encontradas para "' + tema + '".');
+                if (enviadas === 0) {
+                    await responder('❌ Não consegui baixar as imagens encontradas para "' + tema + '". Tente outro termo.');
+                }
             } catch (e) {
-                if (browser) { try { await browser.close(); } catch {} }
                 console.log('[pinterest] erro:', e.message);
                 await responder('❌ Erro ao buscar imagens.');
             }
             break;
         }
+
 
 
         case 'ttp': {
